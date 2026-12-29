@@ -36,6 +36,7 @@ var jump_buffer := 0.0
 var grace := 0.0
 var wall_grace := 0.0
 var wall := Vector3.ZERO
+var dashed_this_tick := false
 var dash_left := 0.0
 var cooldown := 0.0
 var air_dash := true
@@ -74,6 +75,7 @@ func restart() -> void:
     facing = Vector3.FORWARD
     rotation.y = 0
     cooldown = 0
+    dashed_this_tick = false
     dash_left = 0
     jump_buffer = 0
     grace = 0
@@ -146,6 +148,7 @@ func simulate(dt: float, wish: Vector3, slide_held := false, jump_held := false,
         and wish.dot(along.normalized()) > 0.35 and wish.dot(wall) < 0.25)
     var chaining := grounded and landing_time > 0
     var carry := slide_held and grounded and flat.length() >= SLIDE_MIN
+    dashed_this_tick = dash_left > 0 and not jump_now
     if slamming:
         velocity.y = -SLAM_SPEED
         jump_buffer = 0
@@ -207,7 +210,8 @@ func simulate(dt: float, wish: Vector3, slide_held := false, jump_held := false,
         jump_buffer = 0
         grace = 0
         wall_grace = 0
-        dash_left = 0
+        dashed_this_tick = false
+    dash_left = 0
     jump_buffer -= dt
     velocity.x = flat.x
     velocity.z = flat.z

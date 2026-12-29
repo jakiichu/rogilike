@@ -9,6 +9,9 @@ var trial := preload("res://trial.gd").new()
 var course := StaticBody3D.new()
 var combat_border := Node3D.new()
 var training := false
+var playing := false
+var upgraded := false
+var fight := preload("res://encounter.gd").new()
 var cam := preload("res://chase_camera.gd").new()
 var hud := Label.new()
 var route_hud := Label.new()
@@ -227,6 +230,9 @@ func _ready() -> void:
         [Vector3(0,0.74,0),Vector3(0.84,0.62,0.64),"b43526"],
         [Vector3(0,0.8,0.32),Vector3(0.74,0.27,0.09),"211d2b"],
         [Vector3(0,0.8,0.38),Vector3(0.46,0.1,0.04),"ffcb32"]]))
+    add_child(fight)
+    fight.build(bots.mesh)
+    fight.visible = false
     var tracer := BoxMesh.new()
     tracer.size = Vector3(0.042,0.042,0.27)
     var mat := StandardMaterial3D.new()
@@ -255,6 +261,10 @@ func _ready() -> void:
     reset()
 
 func reset() -> void:
+    kills = 0
+    if playing != fight.visible:
+        cam.distance = 10.0 if playing else 6.7
+    fight.reset(playing,upgraded)
     route_hud.get_parent().visible = training
     wave.hide()
     impact_radius = 0
@@ -269,13 +279,13 @@ func reset() -> void:
     trial.reset()
     last_yaw = 0
     cam.yaw = 0
-    cam.pitch = 0.41
+    cam.pitch = 0.68 if playing else 0.41
     cam.height = 1.55
     cam.arm = cam.distance
     if not (bench or capture):
         cam.follow(hero,0)
         cam.reset_physics_interpolation()
-    var cfg: Array = [0,0,false] if training else PRESETS[preset]
+    var cfg: Array = [0,0,false] if training or playing else PRESETS[preset]
     battle.setup(cfg[0],cfg[1],cfg[2])
     bots.instance_count = cfg[0]
     bolts.instance_count = cfg[1]
@@ -318,16 +328,30 @@ func _unhandled_input(event: InputEvent) -> void:
         match event.button_index:
             JOY_BUTTON_LEFT_SHOULDER: hero.jump()
             JOY_BUTTON_RIGHT_SHOULDER: hero.wants_dash = true
-            JOY_BUTTON_Y: training = not training; reset()
+            JOY_BUTTON_Y:
+                if playing and upgraded:
+                    playing = false
+                    training = true
+                else:
+                    upgraded = playing
+                    playing = true
+                    training = false
+                reset()
             JOY_BUTTON_X: retry_gate()
             JOY_BUTTON_BACK: reset()
     if event is InputEventKey and event.pressed and not event.echo:
         if event.keycode >= KEY_1 and event.keycode <= KEY_4:
             training = false
+            playing = false
             preset = event.keycode-KEY_1
             reset()
         match event.physical_keycode:
-            KEY_0: training = true; reset()
+            KEY_0: playing = false; training = true; reset()
+            KEY_5, KEY_6:
+                playing = true
+                training = false
+                upgraded = event.physical_keycode == KEY_6
+                reset()
             KEY_F: retry_gate()
             KEY_R: reset()
             KEY_SPACE: hero.jump()
@@ -335,6 +359,7 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_SHIFT: hero.wants_dash = true
 
 func _physics_process(dt: float) -> void:
+    if playing and fight.finished: return
     if bench or capture:
         var a := orbit_step*0.012
         orbit_step += 1
@@ -369,6 +394,10 @@ func _physics_process(dt: float) -> void:
         last_yaw = cam.yaw
         cam.follow(hero,dt)
         hero.visible = cam.arm > 0.85
+        if playing:
+            fight.step(hero,impact_radius,impact_damage,cam.yaw)
+            kills = fight.state.kills
+            return
         if training:
             trial.advance(hero.position,dt)
             return
@@ -387,8 +416,9 @@ func _process(_dt: float) -> void:
     else:
         var speed := hero.velocity.slide(Vector3.UP).length()
         var mode := "ПОЛИГОН" if training else "БОЙ  •  %d роботов  •  %d убито" % [bots.instance_count,kills]
+        if playing: mode = "ЦЕХ   •   %d / 32" % kills
         var state := "ГОТОВ" if hero.dash_ready() else "ЗАРЯДКА"
-        hud.text = "%s    /    %d FPS    /    %.1f м/с    /    РЫВОК  %s\n0   Полигон     1–4   Бой     R   Заново     ЛКМ   Камера" % [mode,Engine.get_frames_per_second(),speed,state]
+        hud.text = "%s    /    %d FPS    /    %.1f м/с    /    РЫВОК  %s\n5   Бой     6   С модами     0   Полигон     R   Заново" % [mode,Engine.get_frames_per_second(),speed,state]
         hud.text += "\nCtrl   Подкат     Space   Банихоп     " + ("ПОДКАТ" if hero.sliding else "Серия ×%d" % hero.hops)
         if hero.running_wall: hud.text += "    БЕГ ПО СТЕНЕ"
         if hero.slamming: hud.text += "    СЛЭМ"

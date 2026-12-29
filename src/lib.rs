@@ -1,4 +1,5 @@
 //! Fixed-step arena simulation, in metres on the horizontal plane.
+pub mod encounter;
 pub const HZ: u32 = 60;
 const SIDE: usize = 64;
 const CELL: f32 = 2.;
