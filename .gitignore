@@ -1,0 +1,6 @@
+/target/
+
+/.tools/
+/game/.godot/
+/game/bin/
+/bridge/target/
