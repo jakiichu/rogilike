@@ -10,6 +10,12 @@ var course := StaticBody3D.new()
 var combat_border := Node3D.new()
 var training := false
 var playing := false
+var workshop := preload("res://workshop.gd").new()
+var decks := preload("res://decks.gd").new()
+var raiding := false
+var foundry := false
+var report := ""
+var build_stats := ""
 var upgraded := false
 var fight := preload("res://encounter.gd").new()
 var cam := preload("res://chase_camera.gd").new()
@@ -255,12 +261,54 @@ func _ready() -> void:
     panel.add_child(hud)
     add_child(panel)
     hud.add_theme_color_override("font_color",Color("afffe3"))
+    add_child(decks)
+    decks.build(self)
+    for node in [hero,rails,fight,wave,combat_border]:
+        node.reparent(decks)
+    add_child(workshop)
+    workshop.depart.connect(start_route)
+    workshop.continued.connect(continue_route)
+    workshop.closed.connect(reset)
+    if OS.get_cmdline_user_args().has("craft"):
+        open_workshop()
+        return
     if bench:
         DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
         preset = 0
     reset()
 
+func open_workshop(summary := "Выбери оружие, поставь примочки и модификацию корпуса.") -> void:
+    raiding = false
+    playing = false
+    training = true
+    workshop.run.retreat()
+    reset()
+    workshop.open(summary)
+
+func start_route(hard: bool) -> void:
+    raiding = true
+    playing = true
+    training = false
+    foundry = hard
+    report = ""
+    var current := workshop.run.preview(-1,-1)
+    upgraded = current.blast>0
+    build_stats = workshop.gun_name()+"   /   "+workshop.stats(current)
+    reset()
+
+func ride_lift() -> void:
+    if workshop.run.extract():
+        workshop.pack()
+
+func continue_route() -> void:
+    if workshop.run.floor_index()==3:
+        open_workshop("Выезд завершён. Оружие и три кармана вернулись в мастерскую.")
+    else:
+        start_route(foundry)
+
 func reset() -> void:
+    decks.set_floor(workshop.run.floor_index() if raiding else -1)
+    fight.raid = workshop.run if raiding else null
     kills = 0
     if playing != fight.visible:
         cam.distance = 10.0 if playing else 6.7
@@ -280,7 +328,7 @@ func reset() -> void:
     last_yaw = 0
     cam.yaw = 0
     cam.pitch = 0.68 if playing else 0.41
-    cam.height = 1.55
+    cam.height = decks.position.y+1.55
     cam.arm = cam.distance
     if not (bench or capture):
         cam.follow(hero,0)
@@ -310,6 +358,24 @@ func retry_gate() -> void:
     cam.reset_physics_interpolation()
 
 func _unhandled_input(event: InputEvent) -> void:
+    if workshop.visible: return
+    if not (bench or capture):
+        var menu: bool = event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_7
+        var pad_menu: bool = event is InputEventJoypadButton and event.pressed and event.button_index==JOY_BUTTON_START
+        if menu or pad_menu:
+            if not raiding or fight.finished: open_workshop()
+            return
+        if raiding:
+            if event is InputEventKey and event.pressed:
+                if event.physical_keycode==KEY_R:
+                    open_workshop("Выезд прерван. Пушка и карманы сохранены.")
+                    return
+                if event.physical_keycode in [KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6]: return
+            if event is InputEventJoypadButton and event.pressed:
+                if event.button_index==JOY_BUTTON_Y: return
+                if event.button_index==JOY_BUTTON_BACK:
+                    open_workshop("Выезд прерван. Пушка и карманы сохранены.")
+                    return
     if event.is_action_pressed("ui_cancel"):
         if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
             Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -359,6 +425,7 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_SHIFT: hero.wants_dash = true
 
 func _physics_process(dt: float) -> void:
+    if workshop.visible: return
     if playing and fight.finished: return
     if bench or capture:
         var a := orbit_step*0.012
@@ -397,6 +464,7 @@ func _physics_process(dt: float) -> void:
         if playing:
             fight.step(hero,impact_radius,impact_damage,cam.yaw)
             kills = fight.state.kills
+            if raiding and fight.finished and fight.state.hp>0: ride_lift()
             return
         if training:
             trial.advance(hero.position,dt)
@@ -409,6 +477,7 @@ func _physics_process(dt: float) -> void:
     ticks += 1
 
 func _process(_dt: float) -> void:
+    if workshop.visible: return
     var now := Time.get_ticks_usec()
     var elapsed := now-begin
     if bench or capture:
@@ -418,8 +487,11 @@ func _process(_dt: float) -> void:
         var mode := "ПОЛИГОН" if training else "БОЙ  •  %d роботов  •  %d убито" % [bots.instance_count,kills]
         if playing: mode = "ЦЕХ   •   %d / 32" % kills
         var state := "ГОТОВ" if hero.dash_ready() else "ЗАРЯДКА"
-        hud.text = "%s    /    %d FPS    /    %.1f м/с    /    РЫВОК  %s\n5   Бой     6   С модами     0   Полигон     R   Заново" % [mode,Engine.get_frames_per_second(),speed,state]
+        hud.text = "%s    /    %d FPS    /    %.1f м/с    /    РЫВОК  %s\n7   Мастерская     5–6   Бой     0   Полигон     R   Заново" % [mode,Engine.get_frames_per_second(),speed,state]
         hud.text += "\nCtrl   Подкат     Space   Банихоп     " + ("ПОДКАТ" if hero.sliding else "Серия ×%d" % hero.hops)
+        if raiding:
+            var site := "ЛИТЕЙНАЯ  ★★★★★" if foundry else "СВАЛКА  ★★"
+            hud.text = "%s    /    Этаж %d    /    %d FPS\n%s\n%s" % [site,workshop.run.floor_index()+1,Engine.get_frames_per_second(),build_stats,report]
         if hero.running_wall: hud.text += "    БЕГ ПО СТЕНЕ"
         if hero.slamming: hud.text += "    СЛЭМ"
         elif wave.visible: hud.text += "    УДАР  %d" % impact_damage

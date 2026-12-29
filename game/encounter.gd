@@ -2,6 +2,7 @@ extends Node3D
 
 const EXIT := Vector3(0,0,-17)
 const STRIDE := 8
+var raid: Workshop
 var sim := Skirmish.new()
 var upgraded := false
 var finished := false
@@ -99,7 +100,8 @@ func reset(active: bool, mods: bool) -> void:
     upgraded = mods
     state = {}
     if not active: return
-    sim.start(mods)
+    exit_marker.get_child(0).text = "ЛИФТ" if raid else "ВЫХОД"
+    if not raid: sim.start(mods)
     flash.color = Color.TRANSPARENT
     banner.text = ""
     message.text = ""
@@ -119,10 +121,10 @@ func trace(start: Vector3, end: Vector3, radius: float) -> void:
     var node := mesh_node(beam,effects)
     node.position = (start+end)/2
     if start.distance_squared_to(end)>0.001:
-        node.look_at(end,Vector3.RIGHT if absf((end-start).normalized().y)>0.99 else Vector3.UP)
+        node.look_at(to_global(end),Vector3.RIGHT if absf((end-start).normalized().y)>0.99 else Vector3.UP)
     node.reset_physics_interpolation()
     node.create_tween().tween_callback(node.queue_free).set_delay(0.07)
-    if upgraded:
+    if radius>0:
         var pulse := ring(Color("ffab38"),effects)
         pulse.position = Vector3(end.x,0.09,end.z)
         pulse.scale = Vector3.ONE*0.2
@@ -139,7 +141,10 @@ func bearing(offset: Vector3, yaw: float) -> String:
 func step(hero, radius: float, power: int, yaw := 0.0) -> void:
     if finished: return
     var previous_hp: int = state.get("hp",100)
-    state = sim.simulate(hero.position,hero.dashed_this_tick,radius,power)
+    if raid:
+        state = raid.simulate(hero.position,hero.dashed_this_tick,radius,power)
+    else:
+        state = sim.simulate(hero.position,hero.dashed_this_tick,radius,power)
     var danger := ""
     var soonest := 100.0
     var data: PackedFloat32Array = state.robots
@@ -182,14 +187,18 @@ func step(hero, radius: float, power: int, yaw := 0.0) -> void:
     hp_bar.value = state.hp
     var gun := "Трещотка + пружина + порох" if upgraded else "Трещотка"
     message.text = "ОЗ %d    /    %s    /    Группа %d из 3    /    Осталось %d" % [state.hp,gun,state.group,state.remaining]
+    if raid:
+        message.text = "ОЗ %d    /    Этаж %d из 3    /    Осталось %d    /    К лифту после зачистки" % [state.hp,raid.floor_index()+1,state.remaining]
     banner.text = danger
     if state.hp<=0:
         finished = true
         banner.text = "Гоблин погиб   •   Уничтожено %d\nR / Back   Повторить" % state.kills
+        if raid: banner.text = "Гоблин погиб  •  Пушка и карманы сохранены\nR / Back   В мастерскую"
     elif state.complete:
         exit_marker.show()
         var offset: Vector3 = (EXIT-hero.position).slide(Vector3.UP)
         banner.text = "Выход   %s   •   %d м" % [bearing(offset,yaw),roundi(offset.length())]
+        if raid: banner.text = "Лифт   %s   •   %d м" % [bearing(offset,yaw),roundi(offset.length())]
         if offset.length()<=2 and hero.is_on_floor():
             finished = true
             banner.text = "Цех зачищен   •   %.2f с до зачистки\nR / Back   Повторить" % (state.ticks/60.0)

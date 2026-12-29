@@ -2,9 +2,8 @@
 use super::{HZ, Pos};
 const GROUPS: [usize; 3] = [6, 10, 16];
 const RANGE: f32 = 15.;
-const BURST: u32 = 54;
+use crate::weapon::Weapon;
 const INTERVAL: u32 = 9;
-pub const SPLASH: f32 = 2.8;
 
 pub struct Bot {
     pos: Pos,
@@ -48,7 +47,9 @@ pub struct Encounter {
     pub group: usize,
     pub wait: u32,
     pub ticks: u32,
-    pub upgraded: bool,
+    pub weapon: Weapon,
+    groups: Vec<usize>,
+    hard: bool,
     pub impacts: Vec<(f32, f32)>,
     previous: Pos,
     pub strike: (f32, f32),
@@ -58,6 +59,9 @@ pub struct Encounter {
 }
 impl Encounter {
     pub fn new(upgraded: bool) -> Self {
+        Self::configured(Weapon::preset(upgraded), &GROUPS, false)
+    }
+    pub(crate) fn configured(weapon: Weapon, groups: &[usize], hard: bool) -> Self {
         let mut game = Self {
             bots: Vec::new(),
             hp: 100,
@@ -66,7 +70,9 @@ impl Encounter {
             group: 0,
             wait: 0,
             ticks: 0,
-            upgraded,
+            weapon,
+            groups: groups.to_vec(),
+            hard,
             impacts: Vec::new(),
             previous: Pos::default(),
             countdown: 0,
@@ -78,7 +84,7 @@ impl Encounter {
         game
     }
     fn spawn(&mut self, player: Pos) {
-        let count = GROUPS[self.group];
+        let count = self.groups[self.group];
         self.group += 1;
         self.bots.clear();
         // Pairs at perimeter stations, never directly on the player.
@@ -97,13 +103,13 @@ impl Encounter {
             if p.minus(player).len2() < 49. {
                 p = p.offset(axis, -22.);
             }
-            let mut bot = Bot::new(p, self.group > 1 && i % 5 == 0);
+            let mut bot = Bot::new(p, (self.hard || self.group > 1) && i % 5 == 0);
             bot.interceptor = bot.max_hp == 100 && i % 2 == 1;
             self.bots.push(bot);
         }
     }
     pub fn cleared(&self) -> bool {
-        self.group == GROUPS.len() && self.remaining() == 0
+        self.group == self.groups.len() && self.remaining() == 0
     }
     pub fn remaining(&self) -> usize {
         self.bots.iter().filter(|b| b.hp > 0).count()
@@ -114,8 +120,8 @@ impl Encounter {
             return;
         }
         let mut origin = player;
-        let mut visited = [usize::MAX; 3];
-        for bounce in 0..if self.upgraded { 3 } else { 1 } {
+        let mut visited = [usize::MAX; 7];
+        for bounce in 0..=self.weapon.bounces {
             let range = if bounce == 0 { RANGE } else { 4. };
             let mut closest = range * range;
             let mut target = None;
@@ -130,19 +136,21 @@ impl Encounter {
             visited[bounce] = i;
             origin = self.bots[i].pos;
             self.impacts.push((origin.x, origin.y));
-            self.bots[i].hurt([35, 22, 14][bounce]);
-            if self.upgraded {
+            self.bots[i].hurt(self.weapon.hit_damage(bounce));
+            if self.weapon.blast > 0 {
                 for b in &mut self.bots {
-                    if b.hp > 0 && b.pos.minus(origin).len2() <= SPLASH * SPLASH {
-                        b.hurt(10);
+                    if b.hp > 0
+                        && b.pos.minus(origin).len2() <= self.weapon.radius * self.weapon.radius
+                    {
+                        b.hurt(self.weapon.blast);
                     }
                 }
             }
         }
         if !self.impacts.is_empty() {
-            self.burst_index = (self.burst_index + 1) % 3;
+            self.burst_index = (self.burst_index + 1) % self.weapon.burst;
             self.shot_timer = if self.burst_index == 0 {
-                BURST - 2 * INTERVAL
+                self.weapon.period - (self.weapon.burst - 1) * INTERVAL
             } else {
                 INTERVAL
             };
@@ -261,7 +269,7 @@ impl Encounter {
         }
         // The foundry press leads the player by 0.6 s, then locks its aim.
         let left = self.remaining();
-        if self.group >= 2 && left > 0 {
+        if (self.hard || self.group >= 2) && left > 0 {
             if self.countdown == 0 && self.ticks.is_multiple_of(210) {
                 let aim = player.offset(motion, 36.);
                 self.strike = (aim.x.clamp(-19., 19.), aim.y.clamp(-19., 19.));
@@ -298,6 +306,32 @@ impl Encounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn riveter_fires_once_per_cycle_and_can_chain_six_times() {
+        use crate::weapon::{Gun, Kind, Part};
+        let spring = Part {
+            kind: Kind::Spring,
+            strong: true,
+        };
+        let weapon = Weapon::assemble(
+            Gun::Riveter,
+            [Some(spring); 3],
+            Some(Part::basic(Kind::Expander)),
+        );
+        let mut game = Encounter::configured(weapon, &[7], false);
+        let origin = Pos { x: 0., y: 0. };
+        for bot in &mut game.bots {
+            bot.pos = origin;
+            bot.hp = 500;
+        }
+        for tick in 0..=60 {
+            game.impacts.clear();
+            game.shoot(origin);
+            assert_eq!(game.impacts.len(), if tick % 60 == 0 { 7 } else { 0 });
+        }
+        assert!(game.bots.iter().all(|b| b.hp < 500));
+    }
+
     #[test]
     fn one_burst() {
         let mut game = Encounter::new(false);

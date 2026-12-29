@@ -126,29 +126,34 @@ impl Skirmish {
             dash,
             (radius > 0.).then_some((radius, power)),
         );
-        let mut robots = PackedFloat32Array::new();
-        for b in &g.bots {
-            let (x, z) = b.location();
-            robots.extend([
-                x,
-                z,
-                b.hp as f32,
-                b.max_hp as f32,
-                b.windup as f32,
-                b.reach(),
-                b.flash as f32,
-                u8::from(b.interceptor) as f32,
-            ]);
-        }
-        let mut hits = PackedVector3Array::new();
-        for &(x, z) in &g.impacts {
-            hits.push(Vector3::new(x, 0.8, z));
-        }
-        vdict! {
-            "robots":robots,"hits":hits,"hp":g.hp,"kills":g.kills as i32,"group":g.group as i32,
-            "remaining":g.remaining() as i32,"wait":g.wait,"complete":g.cleared(),"ticks":g.ticks,
-            "strike":Vector3::new(g.strike.0,0.04,g.strike.1),"countdown":g.countdown,
-            "splash":goblin_sim::encounter::SPLASH
-        }
+        snapshot(g)
     }
 }
+
+fn snapshot(g: &Encounter) -> VarDictionary {
+    let mut robots = PackedFloat32Array::new();
+    for b in &g.bots {
+        let (x, z) = b.location();
+        robots.extend([
+            x,
+            z,
+            b.hp as f32,
+            b.max_hp as f32,
+            b.windup as f32,
+            b.reach(),
+            b.flash as f32,
+            u8::from(b.interceptor) as f32,
+        ]);
+    }
+    let mut hits = PackedVector3Array::new();
+    for &(x, z) in &g.impacts {
+        hits.push(Vector3::new(x, 0.8, z));
+    }
+    vdict! {
+        "robots":robots,"hits":hits,"hp":g.hp,"kills":g.kills as i32,"group":g.group as i32,
+        "remaining":g.remaining() as i32,"wait":g.wait,"complete":g.cleared(),"ticks":g.ticks,
+        "strike":Vector3::new(g.strike.0,0.04,g.strike.1),"countdown":g.countdown,
+        "splash":g.weapon.radius
+    }
+}
+mod raid;
