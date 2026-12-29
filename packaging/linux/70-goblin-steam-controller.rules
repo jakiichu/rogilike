@@ -1,0 +1,2 @@
+# Valve Steam Controller (2015), Bluetooth LE. Grant only the active seat access.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", KERNELS=="0005:28DE:1106.*", TAG+="uaccess"

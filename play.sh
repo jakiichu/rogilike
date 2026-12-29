@@ -11,4 +11,6 @@ if [[ ! -s game/.godot/extension_list.cfg ]]; then
     mkdir -p game/.godot
     echo "res://battle.gdextension" > game/.godot/extension_list.cfg
 fi
+# Accept Steam Input virtual pads even when launched outside the Steam client.
+export SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD="${SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD:-1}"
 exec "$engine" --path game "$@"

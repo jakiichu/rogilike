@@ -68,7 +68,17 @@ func run() -> void:
     for floor_id in 3:
         for i in 12: await physics_frame
         check(scene.hero.is_on_floor() and absf(scene.hero.global_position.y-floor_id*12)<0.1,"floor %d" % floor_id)
-        if floor_id==1: await shot("gob-deck")
+        if floor_id==1:
+            check(scene.fight.state.level==2 and scene.fight.state.xp==10,"team level persists in lift")
+            await shot("gob-deck")
+            await pad(JOY_BUTTON_DPAD_DOWN)
+            check(scene.fight.levels.compact,"defer point")
+            await pad(JOY_BUTTON_DPAD_DOWN)
+            await pad(JOY_BUTTON_DPAD_LEFT)
+            for i in 3: await physics_frame
+            check(scene.fight.state.perks.power==1,"pad spends point")
+        if floor_id==2:
+            check(scene.fight.state.perks.power==1 and scene.fight.state.level==3,"upgrade persists in lift")
         # Clear via injected slam to exercise transitions without depending on balance.
         scene.fight.step(scene.hero,60,500)
         scene.hero.position = scene.fight.EXIT
@@ -98,6 +108,7 @@ func run() -> void:
     check(shop.visible and not shop.packing and shop.items==carried,"return with gun and pockets")
     shop.travel(1)
     for i in 4: await physics_frame
+    check(scene.fight.state.level==1 and scene.fight.state.perks.spent==0,"reset run XP")
     check(scene.raiding and scene.foundry and scene.fight.state.robots.size()==48,"foundry")
     key.physical_keycode = KEY_R
     scene._unhandled_input(key)

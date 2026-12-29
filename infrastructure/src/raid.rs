@@ -115,6 +115,10 @@ impl Workshop {
         self.run.retreat();
     }
     #[func]
+    fn choose(&mut self, serial: i32, choice: i32) -> bool {
+        self.run.choose(serial as u32, choice)
+    }
+    #[func]
     fn floor_index(&self) -> i32 {
         self.run.floor() as i32
     }

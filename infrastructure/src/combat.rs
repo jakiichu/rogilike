@@ -32,6 +32,10 @@ impl Skirmish {
     }
 
     #[func]
+    fn choose(&mut self, index: i32, serial: i32, choice: i32) -> bool {
+        self.game.choose(index as usize, serial as u32, choice)
+    }
+    #[func]
     fn start_duo(&mut self) {
         self.game = Combat::duo();
     }
@@ -74,7 +78,10 @@ pub fn snapshot(g: CombatView<'_>) -> VarDictionary {
     for &(x, z) in g.impacts {
         hits.push(Vector3::new(x, 0.8, z));
     }
+    let perks=g.upgrades.map(|u| vdict!{"power":u.power,"vitality":u.vitality,"dash":u.dash,"spent":u.spent(),"max_hp":u.max_hp(),"cooldown":u.cooldown()});
+    let [local, other] = perks;
     vdict! {
+        "xp":g.xp.xp,"threshold":g.xp.threshold(),"level":g.xp.earned+1,"perks":local,"other_perks":other,
         "partner_hp":g.partner_hp,"split":g.split as i32,"revive":g.revive,"robots":robots,"hits":hits,"hp":g.hp,"kills":g.kills as i32,"group":g.group as i32,
         "remaining":g.remaining as i32,"wait":g.wait,"complete":g.complete,"ticks":g.ticks,
         "strike":Vector3::new(g.strike.0,0.04,g.strike.1),"countdown":g.countdown,

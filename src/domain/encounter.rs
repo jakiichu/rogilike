@@ -60,6 +60,7 @@ pub struct Encounter {
     pub players: Vec<Player>,
     pub revive: u32,
     pub split: usize,
+    pub xp: super::progression::Experience,
     pub kills: usize,
     pub group: usize,
     pub wait: u32,
@@ -85,6 +86,7 @@ impl Encounter {
             players: vec![Player::new(weapon)],
             revive: 0,
             split: 0,
+            xp: Default::default(),
             kills: 0,
             group: 0,
             wait: 0,
@@ -164,14 +166,15 @@ impl Encounter {
             visited[bounce] = i;
             origin = self.bots[i].pos;
             self.impacts.push((origin.x, origin.y));
-            self.bots[i].hurt(self.players[index].weapon.hit_damage(bounce));
+            let p = &self.players[index];
+            self.bots[i].hurt(p.upgrades.damage(p.weapon.hit_damage(bounce)));
             if self.players[index].weapon.blast > 0 {
                 for b in &mut self.bots {
                     if b.hp > 0
                         && b.pos.minus(origin).len2()
                             <= self.players[index].weapon.radius * self.players[index].weapon.radius
                     {
-                        b.hurt(self.players[index].weapon.blast);
+                        b.hurt(p.upgrades.damage(p.weapon.blast));
                     }
                 }
             }
@@ -362,6 +365,7 @@ impl Encounter {
             self.countdown = 0;
         }
 
+        self.xp.award(before - left);
         self.kills += before - left;
         if left == 0 && !self.cleared() {
             self.wait = 90;

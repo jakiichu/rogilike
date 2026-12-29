@@ -6,6 +6,7 @@ pub const START_HP: i32 = 100;
 /// Per-player combat state. The equipment snapshot is fixed for this fight.
 pub struct Player {
     pub hp: i32,
+    pub upgrades: super::progression::Upgrades,
     pub weapon: Weapon,
     immunity: u32,
     previous: Pos,
@@ -16,6 +17,7 @@ impl Player {
     pub(super) fn new(weapon: Weapon) -> Self {
         Self {
             hp: START_HP,
+            upgrades: Default::default(),
             weapon,
             immunity: 0,
             previous: Pos::default(),
@@ -38,7 +40,7 @@ impl Player {
         true
     }
     pub(super) fn revive(&mut self) {
-        self.hp = START_HP / 2;
+        self.hp = self.upgrades.max_hp() / 2;
         self.immunity = 90;
         self.reset_attack();
     }

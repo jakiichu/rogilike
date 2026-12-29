@@ -28,6 +28,8 @@ func setup(scene, args: PackedStringArray) -> void:
     tag.font_size = 46
     mate.add_child(tag)
     mate.impact.connect(func(radius,damage): mate_slam = Vector2(radius,damage))
+    lan.upgrade_requested.connect(func(serial,choice):
+        if not arena.fight.finished: arena.fight.sim.choose(1,serial,choice))
     lan.started.connect(start)
     lan.received.connect(receive)
     lan.stopped.connect(waiting)
@@ -135,6 +137,9 @@ func receive(frame: Dictionary) -> void:
     var hp: int = frame.hp
     frame.hp = frame.partner_hp
     frame.partner_hp = hp
+    var perks: Dictionary = frame.perks
+    frame.perks = frame.other_perks
+    frame.other_perks = perks
     if frame.ended:
         playback.clear()
         apply_pose(arena.hero,frame.guest)
@@ -146,6 +151,7 @@ func receive(frame: Dictionary) -> void:
 
 func display(frame: Dictionary) -> void:
     var fight = arena.fight
+    mate.dash_period = frame.other_perks.cooldown
     local_hp = frame.hp
     other_hp = frame.partner_hp
     arena.kills = frame.kills

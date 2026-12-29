@@ -2,6 +2,7 @@ use super::combat::{Combat, CombatInput, CombatView};
 use crate::domain::{
     Rng,
     loadout::Loadout,
+    progression::{Experience, Upgrades},
     route::Route,
     weapon::{Part, Weapon},
 };
@@ -9,7 +10,11 @@ use crate::domain::{
 enum Phase {
     Workshop,
     Combat(Combat),
-    Lift { hp: i32 },
+    Lift {
+        hp: i32,
+        xp: Experience,
+        upgrades: Upgrades,
+    },
     Finished,
 }
 
@@ -79,6 +84,12 @@ impl Raid {
     fn enter_floor(&mut self, hp: i32) {
         self.phase = Phase::Combat(Combat::floor(self.weapon(), self.route, self.floor, hp));
     }
+    pub fn choose(&mut self, serial: u32, choice: i32) -> bool {
+        let Phase::Combat(battle) = &mut self.phase else {
+            return false;
+        };
+        battle.choose(0, serial, choice)
+    }
     pub fn step(&mut self, input: CombatInput) -> Option<CombatView<'_>> {
         let Phase::Combat(battle) = &mut self.phase else {
             return None;
@@ -89,21 +100,24 @@ impl Raid {
         let Phase::Combat(battle) = &self.phase else {
             return false;
         };
-        let Some(hp) = battle.exit_health() else {
+        let Some((hp, xp, upgrades)) = battle.exit_health() else {
             return false;
         };
-        self.phase = Phase::Lift { hp };
+        self.phase = Phase::Lift { hp, xp, upgrades };
         self.gear.stage(self.route.reward(&mut self.rng));
         true
     }
     pub fn ascend(&mut self) -> bool {
-        let Phase::Lift { hp } = self.phase else {
+        let Phase::Lift { hp, xp, upgrades } = self.phase else {
             return false;
         };
         self.gear.clear_floor();
         self.floor += 1;
         if self.floor < self.route.rules().floors.len() {
             self.enter_floor(hp);
+            if let Phase::Combat(battle) = &mut self.phase {
+                battle.restore(xp, upgrades);
+            }
         } else {
             self.phase = Phase::Finished;
         }

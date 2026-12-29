@@ -32,6 +32,7 @@ var kills := 0
 var impact_radius := 0.0
 var impact_damage := 0
 var trigger_down := false
+var controller := preload("res://infrastructure/steam_controller.gd").new()
 var wave := MeshInstance3D.new()
 var pulse: Tween
 var rails := StaticBody3D.new()
@@ -295,7 +296,12 @@ func _ready() -> void:
     workshop.depart.connect(start_route)
     workshop.continued.connect(continue_route)
     workshop.closed.connect(reset)
+    controller.refresh()
+    controller.select(Input.get_connected_joypads())
     var args := OS.get_cmdline_user_args()
+    args.erase("steam-controller")
+    args.erase("steam-input")
+    args.erase("standard-input")
     if not args.is_empty() and args[0] in ["host","join"]:
         coop = Coop.new()
         coop.name = "Coop"
@@ -340,6 +346,8 @@ func continue_route() -> void:
         start_route(foundry)
 
 func reset() -> void:
+    if controller.enabled and DisplayServer.get_name()!="headless":
+        Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
     decks.set_floor(run.floor_index() if raiding else -1)
     fight.raid = run if raiding else null
     kills = 0
@@ -393,8 +401,28 @@ func retry_gate() -> void:
     cam.follow(hero,0)
     cam.reset_physics_interpolation()
 
+func _input(event: InputEvent) -> void:
+    controller.observe(event)
+    if not playing or fight.finished or workshop.visible: return
+    var choice := fight.levels.command(event,fight.state,controller.desktop)
+    if choice<0: return
+    get_viewport().set_input_as_handled()
+    var serial: int = fight.state.perks.spent
+    if coop and not coop.lan.hosting:
+        coop.lan.upgrade.rpc_id(1,coop.lan.epoch,serial,choice)
+    elif raiding:
+        run.choose(serial,choice)
+    else:
+        fight.sim.choose(0,serial,choice)
+
 func _unhandled_input(event: InputEvent) -> void:
     if workshop.visible: return
+    var mapped := controller.desktop_button(event)
+    if mapped>=0:
+        var button := InputEventJoypadButton.new()
+        button.button_index = mapped
+        button.pressed = true
+        event = button
     if coop:
         if event is InputEventKey and event.pressed:
             if event.physical_keycode==KEY_R:
@@ -432,15 +460,24 @@ func _unhandled_input(event: InputEvent) -> void:
     if bench or capture: return
     if event is InputEventMouseButton and event.pressed:
         match event.button_index:
-            MOUSE_BUTTON_LEFT: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+            MOUSE_BUTTON_LEFT:
+                if controller.desktop and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+                    hero.wants_slam = true
+                Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
             MOUSE_BUTTON_WHEEL_UP: cam.distance = maxf(3.0,cam.distance-0.6)
             MOUSE_BUTTON_WHEEL_DOWN: cam.distance = minf(12.0,cam.distance+0.6)
     if event is InputEventMouseMotion and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)):
         cam.orbit(event.screen_relative*0.003)
     if event is InputEventJoypadButton and event.pressed:
+        if controller.jump_button(event.button_index):
+            hero.jump()
+            return
+        if controller.dash_button(event.button_index):
+            hero.wants_dash = true
+            return
         match event.button_index:
-            JOY_BUTTON_LEFT_SHOULDER: hero.jump()
-            JOY_BUTTON_RIGHT_SHOULDER: hero.wants_dash = true
+            JOY_BUTTON_B:
+                if controller.enabled: retry_gate()
             JOY_BUTTON_Y:
                 if playing and upgraded:
                     playing = false
@@ -474,6 +511,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(dt: float) -> void:
     if workshop.visible: return
     if playing and fight.finished: return
+    var was_enabled := controller.enabled
+    controller.refresh()
+    if controller.enabled and not was_enabled and DisplayServer.get_name()!="headless":
+        Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
     if bench or capture:
         var a := orbit_step*0.012
         orbit_step += 1
@@ -486,15 +527,21 @@ func _physics_process(dt: float) -> void:
         var stick := Vector3.ZERO
         stick.x = int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A))
         stick.z = int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W))
-        var slide := Input.is_physical_key_pressed(KEY_CTRL)
+        var ctrl := Input.is_physical_key_pressed(KEY_CTRL)
+        var slide := ctrl and not controller.desktop
         var hop := Input.is_physical_key_pressed(KEY_SPACE)
+        if controller.desktop:
+            if stick.is_zero_approx(): stick = controller.digital_move()
+            hop = hop or ctrl
+            slide = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+            hop = hop or Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1)
         var trigger := false
-        var pads := Input.get_connected_joypads()
-        if not pads.is_empty():
-            var pad: int = pads[0]
+        controller.select(Input.get_connected_joypads())
+        var pad := controller.device
+        if pad>=0:
             trigger = Input.get_joy_axis(pad,JOY_AXIS_TRIGGER_RIGHT)>0.5
             slide = slide or Input.get_joy_axis(pad,JOY_AXIS_TRIGGER_LEFT)>0.4
-            hop = hop or Input.is_joy_button_pressed(pad,JOY_BUTTON_LEFT_SHOULDER)
+            hop = hop or controller.jump_held()
             var move := Vector3(Input.get_joy_axis(pad,JOY_AXIS_LEFT_X),0,Input.get_joy_axis(pad,JOY_AXIS_LEFT_Y))
             if move.length()>0.2: stick = move
             var look := Vector2(Input.get_joy_axis(pad,JOY_AXIS_RIGHT_X),Input.get_joy_axis(pad,JOY_AXIS_RIGHT_Y))

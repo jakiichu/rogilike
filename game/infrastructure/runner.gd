@@ -4,6 +4,7 @@ const SPEED := 10.0
 const DASH_SPEED := 30.0
 const DASH_TIME := 0.16
 const COOLDOWN := 0.65
+var dash_period := COOLDOWN
 const JUMP := 12.0
 const GRAVITY := 30.0
 
@@ -63,6 +64,7 @@ func _ready() -> void:
     add_child(shape)
 
 func restart() -> void:
+    dash_period = COOLDOWN
     contacts_valid = false
     set_slide(false)
     running_wall = false
@@ -139,7 +141,7 @@ func simulate(dt: float, wish: Vector3, slide_held := false, jump_held := false,
     if wants_dash and not blocked and dash_ready():
         facing = wish.normalized() if wish.length_squared() > 0 else facing
         dash_left = DASH_TIME
-        cooldown = COOLDOWN
+        cooldown = dash_period
         air_dash = grounded
         velocity.y = 0
     wants_dash = false

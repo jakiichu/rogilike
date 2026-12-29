@@ -17,12 +17,14 @@ func run() -> void:
     var revived := false
     var down := false
     var finished_round := 0
+    var chosen := false
+    var verified := false
     var end := Time.get_ticks_msec()+40000
     while Time.get_ticks_msec()<end:
         await physics_frame
         if not duo.lan.active: continue
-        if duo.lan.epoch==3 and duo.frame_id>3:
-            if finished_round==2 and dashed and down and revived and scene.kills==0 and duo.local_hp==100 and duo.other_hp==100:
+        if duo.lan.epoch==3 and duo.frame_id>8 and not scene.fight.state.is_empty():
+            if verified and scene.fight.state.level==1 and scene.fight.state.perks.spent==0 and finished_round==2 and dashed and down and revived and scene.kills==0 and duo.local_hp==100 and duo.other_hp==100:
                 print("PASS LAN restart")
                 if host: await create_timer(0.4).timeout
                 quit(0)
@@ -35,6 +37,20 @@ func run() -> void:
         if duo.lan.epoch==1:
             if duo.local_hp==0 or duo.other_hp==0: down=true
             elif down: revived=true
+        if duo.lan.epoch==2 and not scene.fight.state.is_empty():
+            var state: Dictionary = scene.fight.state
+            if state.level>1 and not chosen:
+                chosen = true
+                var event := InputEventKey.new()
+                event.physical_keycode = KEY_F if host else KEY_E
+                event.pressed = true
+                root.push_input(event)
+            if state.perks.spent==1 and state.other_perks.spent==1 and state.level>=3:
+                var mine: Dictionary = state.perks
+                var other: Dictionary = state.other_perks
+                if mine.dash==int(host) and other.dash==int(not host) and mine.vitality==int(not host) and other.vitality==int(host):
+                    if not verified: print("PASS shared XP and personal upgrades")
+                    verified = true
         if scene.fight.finished:
             print("RESULT ",scene.kills," ",duo.local_hp if host else duo.other_hp," ",duo.other_hp if host else duo.local_hp)
             if duo.lan.epoch==1 and (duo.local_hp!=0 or duo.other_hp!=0): break

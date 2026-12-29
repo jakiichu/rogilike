@@ -19,6 +19,7 @@ var gold := StandardMaterial3D.new()
 var white := StandardMaterial3D.new()
 var message := Label.new()
 var banner := Label.new()
+var levels := preload("res://presentation/level_panel.gd").new()
 var hp_bar := ProgressBar.new()
 var flash := ColorRect.new()
 var effects := Node3D.new()
@@ -93,6 +94,7 @@ func build(robot: Mesh) -> void:
     banner.add_theme_font_size_override("font_size",25)
     banner.add_theme_constant_override("outline_size",7)
     add_child(banner)
+    add_child(levels)
 
 func reset(active: bool, mods: bool) -> void:
     if swing: swing.kill()
@@ -105,6 +107,7 @@ func reset(active: bool, mods: bool) -> void:
     finished = false
     upgraded = mods
     state = {}
+    levels.reset()
     if not active: return
     exit_marker.get_child(0).text = "ЛИФТ" if raid else "ВЫХОД"
     if not raid: sim.start(mods)
@@ -205,6 +208,9 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
     press.position = state.strike
     press.scale = Vector3(3,1,3)
     flash.color = Color(1,0.08,0.03,0.34 if state.hp<previous_hp else maxf(0,flash.color.a-0.025))
+    hero.dash_period = state.perks.cooldown
+    levels.render(state)
+    hp_bar.max_value = state.perks.max_hp
     hp_bar.value = state.hp
     var gun := "Трещотка + пружина + порох" if upgraded else "Трещотка"
     message.text = "ОЗ %d    /    %s    /    Группа %d из 3    /    Осталось %d" % [state.hp,gun,state.group,state.remaining]
