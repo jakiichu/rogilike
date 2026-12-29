@@ -15,6 +15,9 @@ const WALL_TIME := 1.25
 const SLAM_SPEED := 42.0
 
 signal impact(radius: float, damage: int)
+# Collision flags still describe the previous position until move_and_slide.
+var contacts_valid := false
+var wall_run_enabled := false
 var running_wall := false
 var wall_time := WALL_TIME
 var wants_slam := false
@@ -60,6 +63,7 @@ func _ready() -> void:
     add_child(shape)
 
 func restart() -> void:
+    contacts_valid = false
     set_slide(false)
     running_wall = false
     wall_time = WALL_TIME
@@ -121,7 +125,7 @@ func simulate(dt: float, wish: Vector3, slide_held := false, jump_held := false,
         grace = 0.1
         air_dash = true
         wall_grace = 0
-    elif is_on_wall() and wall_lock <= 0:
+    elif contacts_valid and is_on_wall() and wall_lock <= 0:
         wall = get_wall_normal().slide(Vector3.UP).normalized()
         wall_grace = 0.12
 
@@ -142,7 +146,7 @@ func simulate(dt: float, wish: Vector3, slide_held := false, jump_held := false,
     var jump_now := (jump_buffer > 0 and (grace > 0 or wall_grace > 0)) or (jump_held and grounded)
     if blocked or slamming: jump_now = false
     var along := flat.slide(wall) if wall.is_normalized() else Vector3.ZERO
-    running_wall = (not grounded and is_on_wall() and wall_lock <= 0
+    running_wall = (contacts_valid and wall_run_enabled and not grounded and is_on_wall() and wall_lock <= 0
         and not slamming and not jump_now and dash_left <= 0 and wall_time > 0
         and absf(get_wall_normal().y) < 0.15 and along.length() >= 5
         and wish.dot(along.normalized()) > 0.35 and wish.dot(wall) < 0.25)
@@ -219,6 +223,7 @@ func simulate(dt: float, wish: Vector3, slide_held := false, jump_held := false,
         facing = flat.normalized()
         rotation.y = lerp_angle(rotation.y, atan2(-facing.x,-facing.z), 1-exp(-20*dt))
     move_and_slide()
+    contacts_valid = true
     running_wall = running_wall and is_on_wall() and not is_on_floor()
     var lean := wall.dot(global_basis.x)*0.32 if running_wall else 0.0
     visual.rotation.z = lerpf(visual.rotation.z,lean,1-exp(-14*dt))

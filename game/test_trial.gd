@@ -17,7 +17,7 @@ func run() -> void:
     await physics_frame
     var hero = scene.hero
     var race = scene.trial
-    race.file = "user://test_trial.cfg"
+    race.records.file = "user://test_trial.cfg"
     race.best = 0.0
     for side in [-1,1]:
         hero.restart()
@@ -75,10 +75,10 @@ func run() -> void:
     check(hero.position.distance_to(race.PATH[0])<0.1 and race.elapsed>0,"retry keeps clock")
     for i in range(1,race.PATH.size()): race.advance(race.PATH[i],0.5)
     var cfg := ConfigFile.new()
-    check(race.record and cfg.load(race.file)==OK and cfg.get_value("trial","best")==race.elapsed,"record saved")
+    check(race.record and cfg.load(race.records.file)==OK and cfg.get_value("trial","best")==race.elapsed,"record saved")
     var best: float = race.best
     race.reset()
     for gate in race.PATH: race.advance(gate,1.0)
     check(not race.record and race.best==best,"slower time preserves record")
-    DirAccess.remove_absolute(ProjectSettings.globalize_path(race.file))
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(race.records.file))
     quit(1 if failed else 0)

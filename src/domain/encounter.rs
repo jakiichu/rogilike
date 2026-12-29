@@ -1,9 +1,8 @@
 //! Playable encounter, separate from the constant-load benchmark.
 use super::{HZ, Pos};
 const GROUPS: [usize; 3] = [6, 10, 16];
-const RANGE: f32 = 15.;
-use crate::weapon::Weapon;
-const INTERVAL: u32 = 9;
+use super::player::Player;
+use crate::domain::weapon::Weapon;
 
 pub struct Bot {
     pos: Pos,
@@ -41,21 +40,16 @@ impl Bot {
 
 pub struct Encounter {
     pub bots: Vec<Bot>,
-    pub hp: i32,
-    pub immunity: u32,
+    pub player: Player,
     pub kills: usize,
     pub group: usize,
     pub wait: u32,
     pub ticks: u32,
-    pub weapon: Weapon,
     groups: Vec<usize>,
     hard: bool,
     pub impacts: Vec<(f32, f32)>,
-    previous: Pos,
     pub strike: (f32, f32),
     pub countdown: u32,
-    shot_timer: u32,
-    burst_index: u32,
 }
 impl Encounter {
     pub fn new(upgraded: bool) -> Self {
@@ -64,21 +58,16 @@ impl Encounter {
     pub(crate) fn configured(weapon: Weapon, groups: &[usize], hard: bool) -> Self {
         let mut game = Self {
             bots: Vec::new(),
-            hp: 100,
-            immunity: 0,
+            player: Player::new(weapon),
             kills: 0,
             group: 0,
             wait: 0,
             ticks: 0,
-            weapon,
             groups: groups.to_vec(),
             hard,
             impacts: Vec::new(),
-            previous: Pos::default(),
             countdown: 0,
             strike: (0., 0.),
-            shot_timer: 0,
-            burst_index: 0,
         };
         game.spawn(Pos::default());
         game
@@ -114,15 +103,18 @@ impl Encounter {
     pub fn remaining(&self) -> usize {
         self.bots.iter().filter(|b| b.hp > 0).count()
     }
-    fn shoot(&mut self, player: Pos) {
-        self.shot_timer = self.shot_timer.saturating_sub(1);
-        if self.shot_timer != 0 {
+    fn shoot(&mut self, player: Pos, height: f32) {
+        if !self.player.ready(height) {
             return;
         }
         let mut origin = player;
         let mut visited = [usize::MAX; 7];
-        for bounce in 0..=self.weapon.bounces {
-            let range = if bounce == 0 { RANGE } else { 4. };
+        for bounce in 0..=self.player.weapon.bounces {
+            let range = if bounce == 0 {
+                self.player.weapon.reach
+            } else {
+                4.
+            };
             let mut closest = range * range;
             let mut target = None;
             for (i, b) in self.bots.iter().enumerate() {
@@ -136,37 +128,31 @@ impl Encounter {
             visited[bounce] = i;
             origin = self.bots[i].pos;
             self.impacts.push((origin.x, origin.y));
-            self.bots[i].hurt(self.weapon.hit_damage(bounce));
-            if self.weapon.blast > 0 {
+            self.bots[i].hurt(self.player.weapon.hit_damage(bounce));
+            if self.player.weapon.blast > 0 {
                 for b in &mut self.bots {
                     if b.hp > 0
-                        && b.pos.minus(origin).len2() <= self.weapon.radius * self.weapon.radius
+                        && b.pos.minus(origin).len2()
+                            <= self.player.weapon.radius * self.player.weapon.radius
                     {
-                        b.hurt(self.weapon.blast);
+                        b.hurt(self.player.weapon.blast);
                     }
                 }
             }
         }
         if !self.impacts.is_empty() {
-            self.burst_index = (self.burst_index + 1) % self.weapon.burst;
-            self.shot_timer = if self.burst_index == 0 {
-                self.weapon.period - (self.weapon.burst - 1) * INTERVAL
-            } else {
-                INTERVAL
-            };
+            self.player.fired();
         }
     }
     pub fn step(&mut self, position: [f32; 3], dashing: bool, slam: Option<(f32, i32)>) {
         self.impacts.clear();
-        if self.hp == 0 || self.cleared() {
+        if self.player.hp == 0 || self.cleared() {
             return;
         }
         self.ticks += 1;
-        self.immunity = self.immunity.saturating_sub(1);
         let [x, height, y] = position;
         let player = Pos { x, y };
-        let motion = player.minus(self.previous);
-        self.previous = player;
+        let motion = self.player.advance(player);
         if self.wait > 0 {
             self.wait -= 1;
             if self.wait == 0 {
@@ -253,19 +239,17 @@ impl Encounter {
             if swing {
                 b.recovery = 40;
             }
-            if self.immunity == 0
-                && !dashing
-                && height < 1.1
-                && (contact || (swing && dist <= b.reach().powi(2)))
+            if (contact || (swing && dist <= b.reach().powi(2)))
+                && self
+                    .player
+                    .take_hit(if heavy { 35 } else { 15 }, dashing, height)
             {
-                self.hp = (self.hp - if heavy { 35 } else { 15 }).max(0);
-                self.immunity = 45;
                 b.windup = 0;
                 b.recovery = 40;
             }
         }
-        if self.hp > 0 {
-            self.shoot(player);
+        if self.player.hp > 0 {
+            self.shoot(player, height);
         }
         // The foundry press leads the player by 0.6 s, then locks its aim.
         let left = self.remaining();
@@ -280,14 +264,8 @@ impl Encounter {
                     x: self.strike.0,
                     y: self.strike.1,
                 };
-                if self.countdown == 0
-                    && self.immunity == 0
-                    && !dashing
-                    && height < 1.1
-                    && player.minus(center).len2() <= 9.
-                {
-                    self.hp = (self.hp - 20).max(0);
-                    self.immunity = 45;
+                if self.countdown == 0 && player.minus(center).len2() <= 9. {
+                    self.player.take_hit(20, dashing, height);
                 }
             }
         } else {
@@ -297,8 +275,7 @@ impl Encounter {
         self.kills += before - left;
         if left == 0 && !self.cleared() {
             self.wait = 90;
-            self.shot_timer = 0;
-            self.burst_index = 0;
+            self.player.reset_attack();
         }
     }
 }
@@ -308,7 +285,7 @@ mod tests {
     use super::*;
     #[test]
     fn riveter_fires_once_per_cycle_and_can_chain_six_times() {
-        use crate::weapon::{Gun, Kind, Part};
+        use crate::domain::weapon::{Gun, Kind, Part};
         let spring = Part {
             kind: Kind::Spring,
             strong: true,
@@ -326,12 +303,44 @@ mod tests {
         }
         for tick in 0..=60 {
             game.impacts.clear();
-            game.shoot(origin);
+            game.shoot(origin, 0.);
             assert_eq!(game.impacts.len(), if tick % 60 == 0 { 7 } else { 0 });
         }
         assert!(game.bots.iter().all(|b| b.hp < 500));
     }
 
+    #[test]
+    fn melee_respects_reach_height_and_recovery() {
+        use crate::domain::weapon::Gun;
+        let mut game =
+            Encounter::configured(Weapon::assemble(Gun::Stick, [None; 3], None), &[2], false);
+        let origin = Pos::default();
+        game.bots[0].pos = Pos { x: 3.3, y: 0. };
+        game.shoot(origin, 0.);
+        assert!(game.impacts.is_empty());
+        game.bots[0].pos.x = 3.;
+        game.shoot(origin, 2.);
+        assert!(game.impacts.is_empty());
+        game.shoot(origin, 0.);
+        assert_eq!(game.bots[0].hp, 48);
+        for _ in 0..25 {
+            game.shoot(origin, 0.);
+        }
+        assert_eq!(game.bots[0].hp, 48);
+        game.shoot(origin, 0.);
+        assert_eq!(game.bots[0].hp, 0);
+    }
+    #[test]
+    fn hammer_hits_neighbours() {
+        use crate::domain::weapon::Gun;
+        let mut game =
+            Encounter::configured(Weapon::assemble(Gun::Hammer, [None; 3], None), &[2], false);
+        game.bots[0].pos = Pos { x: 3., y: 0. };
+        game.bots[1].pos = Pos { x: 4., y: 0. };
+        game.shoot(Pos::default(), 0.);
+        assert_eq!(game.bots[0].hp, 0);
+        assert_eq!(game.bots[1].hp, 55);
+    }
     #[test]
     fn one_burst() {
         let mut game = Encounter::new(false);
@@ -352,7 +361,7 @@ mod tests {
                 b.windup = 0;
             }
             g.step([0., height, 0.], dash, None);
-            assert_eq!(g.hp, hp);
+            assert_eq!(g.player.hp, hp);
         }
     }
     #[test]
@@ -364,7 +373,7 @@ mod tests {
             g.bots[0].hp = 10;
             g.step([0.; 3], false, slam);
             assert_eq!(g.kills, 1);
-            assert_eq!(g.hp, if slam.is_some() { 100 } else { 85 });
+            assert_eq!(g.player.hp, if slam.is_some() { 100 } else { 85 });
         }
     }
 
@@ -375,14 +384,14 @@ mod tests {
         g.step([0.; 3], false, None);
         assert!(g.bots[0].windup > 0);
         g.step([1., 0., 0.], false, None);
-        assert_eq!(g.hp, 65);
+        assert_eq!(g.player.hp, 65);
         assert_eq!(g.bots[0].windup, 0);
         for _ in 0..44 {
             g.step([1., 0., 0.], false, None);
         }
-        assert_eq!(g.hp, 65);
+        assert_eq!(g.player.hp, 65);
         g.step([1., 0., 0.], false, None);
-        assert_eq!(g.hp, 30);
+        assert_eq!(g.player.hp, 30);
     }
 
     #[test]
@@ -401,22 +410,22 @@ mod tests {
                     let height = if air { 12. * t - 15. * t * t } else { 0. };
                     let slam = (mode == "active" && phase == 35).then_some((5.15, 100));
                     g.step([p.x * r, height, p.y * r], dodge && g.countdown == 1, slam);
-                    if g.hp == 0 || g.cleared() {
+                    if g.player.hp == 0 || g.cleared() {
                         break;
                     }
                 }
                 println!(
                     "upgraded={upgraded} mode={mode} time={:.2}s hp={} kills={}",
                     g.ticks as f32 / 60.,
-                    g.hp,
+                    g.player.hp,
                     g.kills
                 );
                 if mode == "active" {
                     assert!(g.cleared());
                 } else if mode == "dodge" {
-                    assert!(g.hp < 100);
+                    assert!(g.player.hp < 100);
                 } else {
-                    assert_eq!(g.hp, 0);
+                    assert_eq!(g.player.hp, 0);
                 }
             }
         }

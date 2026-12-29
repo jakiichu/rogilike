@@ -1,24 +1,27 @@
 extends Node3D
 
 const PRESETS = [[200,500,false],[1000,3000,false],[1000,3000,true],[5000,10000,true]]
+var run := Workshop.new()
 var battle := Battle.new()
 var bots := MultiMesh.new()
 var bolts := MultiMesh.new()
-var hero := preload("res://runner.gd").new()
-var trial := preload("res://trial.gd").new()
+var arms := Node3D.new()
+var held := {}
+var hero := preload("res://infrastructure/runner.gd").new()
+var trial := preload("res://presentation/trial.gd").new()
 var course := StaticBody3D.new()
 var combat_border := Node3D.new()
 var training := false
 var playing := false
-var workshop := preload("res://workshop.gd").new()
-var decks := preload("res://decks.gd").new()
+var workshop := preload("res://presentation/workshop.gd").new()
+var decks := preload("res://presentation/decks.gd").new()
 var raiding := false
 var foundry := false
 var report := ""
 var build_stats := ""
 var upgraded := false
-var fight := preload("res://encounter.gd").new()
-var cam := preload("res://chase_camera.gd").new()
+var fight := preload("res://presentation/encounter.gd").new()
+var cam := preload("res://presentation/chase_camera.gd").new()
 var hud := Label.new()
 var route_hud := Label.new()
 var last_yaw := 0.0
@@ -199,6 +202,10 @@ func show_impact(radius: float, damage: int) -> void:
     pulse.tween_callback(wave.hide)
 
 func _ready() -> void:
+    run.initialize(randi())
+    workshop.run = run
+    fight.sim = Skirmish.new()
+    trial.records = preload("res://infrastructure/trial_records.gd").new()
     add_child(hero)
     var ring := TorusMesh.new()
     ring.outer_radius = 1.0
@@ -224,13 +231,30 @@ func _ready() -> void:
         [Vector3(0,1.56,0),Vector3(1,0.67,0.76),"80de34"],
         [Vector3(0,1.65,-0.38),Vector3(1.05,0.26,0.15),"121729"],
         [Vector3(0,1,0.42),Vector3(0.73,0.79,0.4),"29364b"],
-        [Vector3(0,1,0.64),Vector3(0.45,0.17,0.04),"27ffde"],
-        [Vector3(0.64,0.94,-0.57),Vector3(0.4,0.41,1.43),"e9af31"]]
+        [Vector3(0,1,0.64),Vector3(0.45,0.17,0.04),"27ffde"]]
     for side in [-1,1]:
         player.append([Vector3(side*0.67,1.64,0),Vector3(0.42,0.28,0.19),"8dec40"])
         player.append([Vector3(side*0.27,0.27,0),Vector3(0.38,0.54,0.55),"172133"])
         player.append([Vector3(side*0.29,1.66,-0.46),Vector3(0.25,0.13,0.05),"5afffb"])
     place(hero.visual,model(player))
+    hero.visual.add_child(arms)
+    arms.position.y = 0.94
+    var handle := [
+        [Vector3(0.44,0,-1.23),Vector3(0.15,0.15,2.24),"a65e2f"],
+        [Vector3(0.44,0,-0.48),Vector3(0.19,0.19,0.48),"55312a"],
+        [Vector3(0.44,0,-0.78),Vector3(0.20,0.20,0.10),"ffc35e"]]
+    held.stick = model(handle+[
+        [Vector3(0.44,0,-2.14),Vector3(0.24,0.24,0.66),"cd8540"],
+        [Vector3(0.44,0,-2.5),Vector3(0.21,0.21,0.08),"ffcd81"]])
+    held.hammer = model(handle+[
+        [Vector3(0.44,0,-2.32),Vector3(1.24,0.58,0.62),"405264"],
+        [Vector3(0.44,0,-2.32),Vector3(0.46,0.68,0.7),"ffa224"],
+        [Vector3(-0.2,0,-2.32),Vector3(0.16,0.7,0.74),"a3b6ba"],
+        [Vector3(1.08,0,-2.32),Vector3(0.16,0.7,0.74),"a3b6ba"]])
+    held.ratchet = model([[Vector3(0.64,0,-0.57),Vector3(0.4,0.41,1.43),"e9af31"]])
+    held.riveter = held.ratchet
+    place(arms,held.stick)
+    fight.arms = arms
     batch(bots,model([
         [Vector3(0,0.27,0),Vector3(0.54,0.5,0.48),"192435"],
         [Vector3(0,0.74,0),Vector3(0.84,0.62,0.64),"b43526"],
@@ -281,7 +305,7 @@ func open_workshop(summary := "Выбери оружие, поставь при�
     raiding = false
     playing = false
     training = true
-    workshop.run.retreat()
+    run.retreat()
     reset()
     workshop.open(summary)
 
@@ -291,27 +315,29 @@ func start_route(hard: bool) -> void:
     training = false
     foundry = hard
     report = ""
-    var current := workshop.run.preview(-1,-1)
+    var current := run.preview(-1,-1)
     upgraded = current.blast>0
     build_stats = workshop.gun_name()+"   /   "+workshop.stats(current)
     reset()
 
 func ride_lift() -> void:
-    if workshop.run.extract():
+    if run.extract():
         workshop.pack()
 
 func continue_route() -> void:
-    if workshop.run.floor_index()==3:
+    if run.finished():
         open_workshop("Выезд завершён. Оружие и три кармана вернулись в мастерскую.")
     else:
         start_route(foundry)
 
 func reset() -> void:
-    decks.set_floor(workshop.run.floor_index() if raiding else -1)
-    fight.raid = workshop.run if raiding else null
+    decks.set_floor(run.floor_index() if raiding else -1)
+    fight.raid = run if raiding else null
     kills = 0
     if playing != fight.visible:
         cam.distance = 10.0 if playing else 6.7
+    var kind: String = run.preview(-1,-1).kind if raiding else ("stick" if training else "ratchet")
+    arms.get_child(0).mesh = held[kind]
     fight.reset(playing,upgraded)
     route_hud.get_parent().visible = training
     wave.hide()
@@ -322,6 +348,7 @@ func reset() -> void:
     course.visible = training
     course.collision_layer = 1 if training else 0
     hero.arena_limit = 60 if training else 20
+    hero.wall_run_enabled = raiding and run.can_wall_run()
     hero.restart()
     hero.visible = true
     trial.reset()
@@ -368,13 +395,13 @@ func _unhandled_input(event: InputEvent) -> void:
         if raiding:
             if event is InputEventKey and event.pressed:
                 if event.physical_keycode==KEY_R:
-                    open_workshop("Выезд прерван. Пушка и карманы сохранены.")
+                    open_workshop("Выезд прерван. Оружие и карманы сохранены.")
                     return
                 if event.physical_keycode in [KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6]: return
             if event is InputEventJoypadButton and event.pressed:
                 if event.button_index==JOY_BUTTON_Y: return
                 if event.button_index==JOY_BUTTON_BACK:
-                    open_workshop("Выезд прерван. Пушка и карманы сохранены.")
+                    open_workshop("Выезд прерван. Оружие и карманы сохранены.")
                     return
     if event.is_action_pressed("ui_cancel"):
         if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -491,7 +518,7 @@ func _process(_dt: float) -> void:
         hud.text += "\nCtrl   Подкат     Space   Банихоп     " + ("ПОДКАТ" if hero.sliding else "Серия ×%d" % hero.hops)
         if raiding:
             var site := "ЛИТЕЙНАЯ  ★★★★★" if foundry else "СВАЛКА  ★★"
-            hud.text = "%s    /    Этаж %d    /    %d FPS\n%s\n%s" % [site,workshop.run.floor_index()+1,Engine.get_frames_per_second(),build_stats,report]
+            hud.text = "%s    /    Этаж %d    /    %d FPS\n%s\n%s" % [site,run.floor_index()+1,Engine.get_frames_per_second(),build_stats,report]
         if hero.running_wall: hud.text += "    БЕГ ПО СТЕНЕ"
         if hero.slamming: hud.text += "    СЛЭМ"
         elif wave.visible: hud.text += "    УДАР  %d" % impact_damage

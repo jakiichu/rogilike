@@ -3,7 +3,10 @@ extends Node3D
 const EXIT := Vector3(0,0,-17)
 const STRIDE := 8
 var raid: Workshop
-var sim := Skirmish.new()
+var arms: Node3D
+var swing: Tween
+var melee := false
+var sim: Skirmish
 var upgraded := false
 var finished := false
 var state := {}
@@ -92,6 +95,9 @@ func build(robot: Mesh) -> void:
     add_child(banner)
 
 func reset(active: bool, mods: bool) -> void:
+    if swing: swing.kill()
+    if arms: arms.rotation = Vector3.ZERO
+    melee = raid != null and raid.preview(-1,-1).melee
     visible = active
     for child in get_children():
         if child is Control: child.visible = active
@@ -124,6 +130,9 @@ func trace(start: Vector3, end: Vector3, radius: float) -> void:
         node.look_at(to_global(end),Vector3.RIGHT if absf((end-start).normalized().y)>0.99 else Vector3.UP)
     node.reset_physics_interpolation()
     node.create_tween().tween_callback(node.queue_free).set_delay(0.07)
+    splash(end,radius)
+
+func splash(end: Vector3, radius: float) -> void:
     if radius>0:
         var pulse := ring(Color("ffab38"),effects)
         pulse.position = Vector3(end.x,0.09,end.z)
@@ -177,8 +186,19 @@ func step(hero, radius: float, power: int, yaw := 0.0) -> void:
             warning.position = body.position+Vector3.UP*0.06
             warning.scale = Vector3(data[k+5],1,data[k+5])
     var start: Vector3 = hero.position+Vector3.UP
-    for hit in state.hits:
-        trace(start,hit,state.splash)
+    for i in state.hits.size():
+        var hit: Vector3 = state.hits[i]
+        if melee and i==0:
+            var local := arms.get_parent_node_3d().to_local(to_global(hit))
+            var aim := atan2(-local.x,-local.z)
+            if swing: swing.kill()
+            arms.rotation.y = aim-0.8
+            swing = arms.create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+            swing.tween_property(arms,"rotation:y",aim+1.15,0.10)
+            swing.tween_property(arms,"rotation:y",wrapf(0.0,aim+1.15-PI,aim+1.15+PI),0.09)
+            splash(hit,state.splash)
+        else:
+            trace(start,hit,state.splash)
         start = hit
     press.visible = state.countdown>0
     press.position = state.strike
@@ -193,7 +213,7 @@ func step(hero, radius: float, power: int, yaw := 0.0) -> void:
     if state.hp<=0:
         finished = true
         banner.text = "Гоблин погиб   •   Уничтожено %d\nR / Back   Повторить" % state.kills
-        if raid: banner.text = "Гоблин погиб  •  Пушка и карманы сохранены\nR / Back   В мастерскую"
+        if raid: banner.text = "Гоблин погиб  •  Оружие и карманы сохранены\nR / Back   В мастерскую"
     elif state.complete:
         exit_marker.show()
         var offset: Vector3 = (EXIT-hero.position).slide(Vector3.UP)

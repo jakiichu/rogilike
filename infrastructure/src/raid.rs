@@ -1,6 +1,10 @@
 use goblin_sim::{
-    raid::{Raid, Route},
-    weapon::{Gun, Kind, Part, Weapon},
+    application::raid::Raid,
+    domain::{
+        HZ,
+        route::Route,
+        weapon::{Gun, Kind, Part, Weapon},
+    },
 };
 use godot::prelude::*;
 
@@ -27,7 +31,13 @@ fn code(p: Part) -> i32 {
     if p.strong { id + 5 } else { id }
 }
 fn stats(w: Weapon) -> VarDictionary {
-    vdict! {"burst":w.burst,"damage":w.damage,"bounces":w.bounces as i32,"blast":w.blast,"radius":w.radius,"period":w.period as f32/60.}
+    let kind = match w.gun {
+        Gun::Stick => "stick",
+        Gun::Hammer => "hammer",
+        Gun::Ratchet => "ratchet",
+        Gun::Riveter => "riveter",
+    };
+    vdict! {"kind":kind,"reach":w.reach,"melee":w.melee(),"burst":w.burst,"damage":w.damage,"bounces":w.bounces as i32,"blast":w.blast,"radius":w.radius,"period":w.period as f32/HZ as f32}
 }
 #[godot_api]
 impl Workshop {
@@ -44,9 +54,20 @@ impl Workshop {
             .collect()
     }
     #[func]
-    fn set_gun(&mut self, heavy: bool) -> bool {
-        self.run
-            .set_gun(if heavy { Gun::Riveter } else { Gun::Ratchet })
+    fn cycle_weapon(&mut self) -> bool {
+        self.run.cycle_weapon()
+    }
+    #[func]
+    fn can_wall_run(&self) -> bool {
+        self.run.can_wall_run()
+    }
+    #[func]
+    fn third_socket(&self) -> bool {
+        self.run.third_socket()
+    }
+    #[func]
+    fn finished(&self) -> bool {
+        self.run.finished()
     }
     #[func]
     fn ascend(&mut self) -> bool {
@@ -65,14 +86,8 @@ impl Workshop {
     }
     #[func]
     fn part_effect(&self, slot: i32) -> VarDictionary {
-        let part = self.run.inventory().get(slot as usize).copied().flatten();
-        let base = Weapon::from_slots([None, None]);
-        let single = if part.is_some_and(|p| p.kind.modification().is_some()) {
-            Weapon::assemble(Gun::Ratchet, [None; 3], part)
-        } else {
-            Weapon::from_slots([part, None])
-        };
-        vdict! {"damage":single.damage-base.damage,"bounces":single.bounces as i32,"blast":single.blast,"seconds":(base.period-single.period) as f32/60.}
+        let e = Weapon::effect(self.run.inventory().get(slot as usize).copied().flatten());
+        vdict! {"damage":e.damage,"bounces":e.bounces as i32,"blast":e.blast,"seconds":e.ticks as f32/HZ as f32}
     }
     #[func]
     fn preview(&self, a: i32, b: i32) -> VarDictionary {
@@ -101,18 +116,13 @@ impl Workshop {
     }
     #[func]
     fn floor_index(&self) -> i32 {
-        self.run.floor as i32
+        self.run.floor() as i32
     }
     #[func]
     fn simulate(&mut self, pos: Vector3, dash: bool, radius: f32, power: i32) -> VarDictionary {
-        let Some(g) = self.run.battle.as_mut() else {
-            return VarDictionary::new();
-        };
-        g.step(
-            [pos.x, pos.y, pos.z],
-            dash,
-            (radius > 0.).then_some((radius, power)),
-        );
-        super::snapshot(g)
+        self.run
+            .step(super::combat::input(pos, dash, radius, power))
+            .map(super::combat::snapshot)
+            .unwrap_or_default()
     }
 }

@@ -1,6 +1,6 @@
 extends Camera3D
 
-const Runner = preload("res://runner.gd")
+const Runner = preload("res://infrastructure/runner.gd")
 
 var yaw := 0.0
 var pitch := 0.41

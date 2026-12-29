@@ -1,4 +1,4 @@
-use goblin_sim::{Arena, Stats};
+use goblin_sim::domain::benchmark::{Arena, Stats};
 use std::{hint::black_box, time::Instant};
 
 fn run(n: usize, m: usize, dense: bool, steps: usize) {

@@ -3,9 +3,9 @@ set -eu
 cd "$(dirname "$0")"
 engine="${GODOT:-.tools/Godot_v4.5.1-stable_linux.x86_64}"
 if [[ ! -x "$engine" ]]; then engine="${GODOT:-godot}"; fi
-cargo build --manifest-path bridge/Cargo.toml --release --locked
+cargo build --manifest-path infrastructure/Cargo.toml --release --locked
 mkdir -p game/bin
-cp bridge/target/release/libgoblin_bridge.so game/bin/new.so
+cp infrastructure/target/release/libgoblin_bridge.so game/bin/new.so
 mv game/bin/{new.so,libgoblin_bridge.so}
 if [[ ! -s game/.godot/extension_list.cfg ]]; then
     mkdir -p game/.godot

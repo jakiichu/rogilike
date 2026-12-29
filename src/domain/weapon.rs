@@ -1,6 +1,8 @@
 //! Parts are values. Each occupied slot holds exactly one copy.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Gun {
+    Stick,
+    Hammer,
     Ratchet,
     Riveter,
 }
@@ -62,6 +64,7 @@ impl Part {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Weapon {
     pub gun: Gun,
+    pub reach: f32,
     pub burst: u32,
     pub damage: i32,
     pub bounces: usize,
@@ -69,17 +72,26 @@ pub struct Weapon {
     pub radius: f32,
     pub period: u32,
 }
+pub struct PartEffect {
+    pub damage: i32,
+    pub bounces: usize,
+    pub blast: i32,
+    pub ticks: u32,
+}
 impl Weapon {
     pub fn from_slots(slots: [Option<Part>; 2]) -> Self {
         Self::assemble(Gun::Ratchet, [slots[0], slots[1], None], None)
     }
     pub fn assemble(gun: Gun, slots: [Option<Part>; 3], modification: Option<Part>) -> Self {
-        let (damage, burst, period) = match gun {
-            Gun::Ratchet => (35, 3, 54),
-            Gun::Riveter => (110, 1, 60),
+        let (damage, burst, period, reach) = match gun {
+            Gun::Stick => (52, 1, 26, 3.2),
+            Gun::Hammer => (110, 1, 65, 3.6),
+            Gun::Ratchet => (35, 3, 54, 15.),
+            Gun::Riveter => (110, 1, 60, 15.),
         };
         let mut w = Self {
             gun,
+            reach,
             burst,
             damage,
             bounces: 0,
@@ -111,7 +123,28 @@ impl Weapon {
                 Attachment::Striker => w.damage += 6 * rank as i32,
             }
         }
+        if gun == Gun::Hammer {
+            w.blast += 45;
+            w.radius = w.radius.max(2.6);
+        }
         w
+    }
+    pub fn effect(part: Option<Part>) -> PartEffect {
+        let base = Weapon::from_slots([None, None]);
+        let single = if part.is_some_and(|p| p.kind.modification().is_some()) {
+            Weapon::assemble(Gun::Ratchet, [None; 3], part)
+        } else {
+            Weapon::from_slots([part, None])
+        };
+        PartEffect {
+            damage: single.damage - base.damage,
+            bounces: single.bounces,
+            blast: single.blast,
+            ticks: base.period - single.period,
+        }
+    }
+    pub fn melee(self) -> bool {
+        matches!(self.gun, Gun::Stick | Gun::Hammer)
     }
     pub fn preset(upgraded: bool) -> Self {
         Self::from_slots(if upgraded {

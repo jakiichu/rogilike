@@ -32,6 +32,17 @@ func run() -> void:
     scene._unhandled_input(key)
     await physics_frame
     check(shop.visible and shop.slots[4].has_focus(),"open workshop")
+    check(shop.gun_name()=="Палка" and shop.items[3]==0,"start with plain stick")
+    shop.travel(0)
+    for i in 150:
+        await physics_frame
+        if scene.fight.swing: break
+    check(scene.fight.swing!=null and scene.arms.get_child(0).mesh==scene.held.stick,"visible melee attack")
+    await shot("gob-swing")
+    scene.open_workshop()
+    shop.toggle_gun()
+    check(shop.gun_name()=="Кувалда" and shop.run.preview(-1,-1).blast>0,"hammer")
+    shop.toggle_gun()
     shop.toggle_gun()
     check(shop.run.preview(-1,-1).burst==1,"single shot")
     shop.toggle_gun()
@@ -51,7 +62,7 @@ func run() -> void:
     check(shop.run.preview(-1,-1).blast==10 and shop.run.preview(-1,-1).bounces==1,"assemble")
     shop.choose(6)
     await pad(JOY_BUTTON_A)
-    check(shop.items[3]==5 and shop.items[6]==4,"expander replaces motor")
+    check(shop.items[3]==5 and shop.items[6]==0,"install expander")
     shop.travel(0)
     var carried = shop.items
     for floor_id in 3:
@@ -64,7 +75,7 @@ func run() -> void:
         for i in 4: await physics_frame
         check(shop.visible and shop.packing and shop.items.size()==10,"lift")
         check(shop.items.slice(0,7)==carried and shop.items[7]!=0,"manual pickup only")
-        check(not shop.run.valid(7,2) and not shop.run.set_gun(true),"no direct equip or gun change")
+        check(not shop.run.valid(7,2) and not shop.run.cycle_weapon(),"no direct equip or gun change")
         if floor_id==0:
             await shot("gob-return")
             var drop = shop.items[7]

@@ -14,7 +14,7 @@ const NAMES := ["Пусто","Пружина","Порох","Боёк","Мото�
 const GOLD := Color("ffc35e")
 const MINT := Color("66f5ce")
 const MUTED := Color("afc2d0")
-var run := Workshop.new()
+var run: Workshop
 var slots: Array[Button] = []
 var routes: Array[Button] = []
 var selected := -1
@@ -59,7 +59,6 @@ func button(x: int,y: int,w: int,h: int) -> Button:
 
 func _ready() -> void:
     layer = 10
-    run.initialize(randi())
     var shade := ColorRect.new()
     shade.color = Color("091421fa")
     shade.size = Vector2(1280,720)
@@ -108,13 +107,15 @@ func _ready() -> void:
     hide()
 
 func stats(s: Dictionary) -> String:
+    if s.melee:
+        return "Удар %d   •   %.1f м   •   %.2f с   •   Отскоки %d   •   По площади %d / %.1f м" % [s.damage,s.reach,s.period,s.bounces,s.blast,s.radius]
     return "%d × %d   •   Цикл %.2f с   •   Отскоки %d   •   Взрыв %d / %.1f м" % [s.damage,s.burst,s.period,s.bounces,s.blast,s.radius]
 
 func gun_name() -> String:
-    return "Трещотка" if run.preview(-1,-1).burst==3 else "Заклёпочник"
+    return {"stick":"Палка","hammer":"Кувалда","ratchet":"Трещотка","riveter":"Заклёпочник"}[run.preview(-1,-1).kind]
 
 func toggle_gun() -> void:
-    if selected<0 and run.set_gun(run.preview(-1,-1).burst==3):
+    if selected<0 and run.cycle_weapon():
         refresh()
 
 func names(first: int, end: int) -> String:
@@ -125,7 +126,8 @@ func names(first: int, end: int) -> String:
 
 func refresh() -> void:
     items = run.inventory()
-    gun.text = gun_name()+("   /   очередь" if run.preview(-1,-1).burst==3 else "   /   одиночный")
+    var mode := {"stick":"быстрый удар","hammer":"удар по площади","ratchet":"очередь","riveter":"одиночный"}
+    gun.text = gun_name()+"   /   "+mode[run.preview(-1,-1).kind]
     gun.disabled = packing
     gun.mouse_filter = Control.MOUSE_FILTER_IGNORE if packing else Control.MOUSE_FILTER_STOP
     floor_title.visible = packing
@@ -137,7 +139,7 @@ func refresh() -> void:
         b.visible = i<items.size()
         if not b.visible: continue
         b.text = ("▶   " if i==selected else "")+part(items[i])
-        if i==2 and items[3] not in [5,10]: b.text = "Нужен расширитель"
+        if i==2 and not run.third_socket(): b.text = "Нужен расширитель"
         b.add_theme_color_override("font_color",GOLD if items[i]>5 else Color.WHITE)
     side.text = "ЕДЕТ С ТОБОЙ" if packing else "ВЫБЕРИ МАРШРУТ"
     if packing:
@@ -154,7 +156,7 @@ func open(message: String) -> void:
 func pack() -> void:
     packing = true
     title.text = "ЛИФТ   /   ЭТАЖ %d ИЗ 3" % (run.floor_index()+1)
-    display("Пушка едет целиком. Выбери находку в нижнем ряду и положи её в карман вручную.",7)
+    display("Оружие едет целиком. Выбери находку в нижнем ряду и положи её в карман вручную.",7)
 
 func display(message: String, focus: int) -> void:
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -179,14 +181,14 @@ func inspect(i: int) -> void:
             preview.text += "\nПосле   "+stats(run.preview(selected,i))
         elif (selected>=7 and i<4) or (selected<4 and i>=7 and items[i]):
             hint.text = "Сначала положи находку в карман."
-        elif i==2 and items[3] not in [5,10]:
+        elif i==2 and not run.third_socket():
             hint.text = "Для третьей примочки нужен расширитель корпуса."
         elif (i==3 or selected==3) and items[2]:
             hint.text = "Перед снятием расширителя освободи третье гнездо."
         else: hint.text = "Несовместимые места. Для примочек и модификаций корпуса нужны разные гнёзда."
     elif i>=0 and items[i]!=0:
         var effect := run.part_effect(i)
-        var info := ["Отскоки +%d" % effect.bounces,"Урон по площади +%d" % effect.blast,"Урон болта +%d" % effect.damage,"−%.2f с между залпами" % effect.seconds,"Третье гнездо"+(" и −%.2f с между залпами" % effect.seconds if effect.seconds else "")]
+        var info := ["Отскоки +%d" % effect.bounces,"Урон по площади +%d" % effect.blast,"Прямой урон +%d" % effect.damage,"−%.2f с между атаками" % effect.seconds,"Третье гнездо"+(" и −%.2f с между атаками" % effect.seconds if effect.seconds else "")]
         hint.text = info[(items[i]-1)%5]+("    •    Выбери карман" if i>=7 else "    •    Выбери деталь и место для неё")
 
 func choose(i: int) -> void:

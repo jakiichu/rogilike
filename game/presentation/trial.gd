@@ -13,18 +13,15 @@ const HINTS := [
     "Прямая • держи прыжок", "Поверни вправо и продолжай серию", "Правый вираж",
     "Разгон к трамплину", "Вверх по рампе и направо", "Финиш"
 ]
-const SAVE := "user://yard_v1.cfg"
+var records: RefCounted
 var gates: Array[Node3D] = []
 var next := 0
 var elapsed := 0.0
 var best := 0.0
 var record := false
-var file := SAVE
 
 func build(arena) -> void:
-    var config := ConfigFile.new()
-    if config.load(file) == OK:
-        best = config.get_value("trial","best",0.0)
+    best = records.read_best()
     var marks := []
     for i in PATH.size():
         var gate := Node3D.new()
@@ -82,9 +79,7 @@ func advance(pos: Vector3, dt: float) -> void:
     if next == gates.size() and (best == 0 or elapsed < best):
         best = elapsed
         record = true
-        var config := ConfigFile.new()
-        config.set_value("trial","best",best)
-        if config.save(file) != OK: push_warning("Не удалось сохранить рекорд")
+        records.save_best(best)
 
 func status(pos: Vector3, yaw: float) -> String:
     var result := "%.2f с   /   Рекорд %s" % [elapsed,("%.2f с" % best) if best>0 else "—"]

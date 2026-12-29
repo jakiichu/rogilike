@@ -18,6 +18,15 @@ func run() -> void:
     var hero = scene.hero
     hero.impact.connect(func(radius,damage): impacts.append([radius,damage]))
     await physics_frame
+    check(not hero.wall_run_enabled, "standard boots at spawn")
+    hero.position = Vector3(-4.9,1.8,-3)
+    hero.velocity = Vector3(-5,1,-10)
+    for i in 20:
+        await physics_frame
+        hero.simulate(DT,Vector3.FORWARD)
+    check(not hero.running_wall and hero.position.y<1.5,"no wall run without boots")
+    hero.restart()
+    hero.wall_run_enabled = true
     hero.position = Vector3(-4.9,1.8,-3)
     hero.velocity = Vector3(-5,1,-10)
     for i in 20:
@@ -46,6 +55,8 @@ func run() -> void:
     scene.training = false
     scene.reset()
     await physics_frame
+    check(not hero.wall_run_enabled,"reset restores standard equipment")
+    hero.wall_run_enabled = true
     hero.position = Vector3(19.45,3,14)
     hero.velocity = Vector3(6,0,-12)
     for i in 85:

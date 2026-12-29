@@ -1,0 +1,56 @@
+use super::{Pos, weapon::Weapon};
+
+const BURST_INTERVAL: u32 = 9;
+pub const START_HP: i32 = 100;
+
+/// Per-player combat state. The equipment snapshot is fixed for this fight.
+pub struct Player {
+    pub hp: i32,
+    pub weapon: Weapon,
+    immunity: u32,
+    previous: Pos,
+    shot_timer: u32,
+    burst_index: u32,
+}
+impl Player {
+    pub(super) fn new(weapon: Weapon) -> Self {
+        Self {
+            hp: START_HP,
+            weapon,
+            immunity: 0,
+            previous: Pos::default(),
+            shot_timer: 0,
+            burst_index: 0,
+        }
+    }
+    pub(super) fn advance(&mut self, position: Pos) -> Pos {
+        self.immunity = self.immunity.saturating_sub(1);
+        let motion = position.minus(self.previous);
+        self.previous = position;
+        motion
+    }
+    pub(super) fn take_hit(&mut self, damage: i32, dashing: bool, height: f32) -> bool {
+        if self.immunity > 0 || dashing || height >= 1.1 {
+            return false;
+        }
+        self.hp = (self.hp - damage).max(0);
+        self.immunity = 45;
+        true
+    }
+    pub(super) fn ready(&mut self, height: f32) -> bool {
+        self.shot_timer = self.shot_timer.saturating_sub(1);
+        self.shot_timer == 0 && (!self.weapon.melee() || height <= 1.5)
+    }
+    pub(super) fn fired(&mut self) {
+        self.burst_index = (self.burst_index + 1) % self.weapon.burst;
+        self.shot_timer = if self.burst_index == 0 {
+            self.weapon.period - (self.weapon.burst - 1) * BURST_INTERVAL
+        } else {
+            BURST_INTERVAL
+        };
+    }
+    pub(super) fn reset_attack(&mut self) {
+        self.shot_timer = 0;
+        self.burst_index = 0;
+    }
+}
