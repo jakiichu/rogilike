@@ -37,6 +37,11 @@ impl Player {
         self.immunity = 45;
         true
     }
+    pub(super) fn revive(&mut self) {
+        self.hp = START_HP / 2;
+        self.immunity = 90;
+        self.reset_attack();
+    }
     pub(super) fn ready(&mut self, height: f32) -> bool {
         self.shot_timer = self.shot_timer.saturating_sub(1);
         self.shot_timer == 0 && (!self.weapon.melee() || height <= 1.5)

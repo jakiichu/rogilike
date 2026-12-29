@@ -1,6 +1,8 @@
 extends Node3D
 
 const PRESETS = [[200,500,false],[1000,3000,false],[1000,3000,true],[5000,10000,true]]
+const Coop = preload("res://presentation/coop.gd")
+var coop: Coop
 var run := Workshop.new()
 var battle := Battle.new()
 var bots := MultiMesh.new()
@@ -293,7 +295,14 @@ func _ready() -> void:
     workshop.depart.connect(start_route)
     workshop.continued.connect(continue_route)
     workshop.closed.connect(reset)
-    if OS.get_cmdline_user_args().has("craft"):
+    var args := OS.get_cmdline_user_args()
+    if not args.is_empty() and args[0] in ["host","join"]:
+        coop = Coop.new()
+        coop.name = "Coop"
+        add_child(coop)
+        coop.setup(self,args)
+        return
+    if args.has("craft"):
         open_workshop()
         return
     if bench:
@@ -386,6 +395,17 @@ func retry_gate() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
     if workshop.visible: return
+    if coop:
+        if event is InputEventKey and event.pressed:
+            if event.physical_keycode==KEY_R:
+                if fight.finished: coop.lan.restart()
+                return
+            if event.physical_keycode>=KEY_0 and event.physical_keycode<=KEY_7: return
+        if event is InputEventJoypadButton and event.pressed:
+            if event.button_index==JOY_BUTTON_BACK:
+                if fight.finished: coop.lan.restart()
+                return
+            if event.button_index in [JOY_BUTTON_Y,JOY_BUTTON_START]: return
     if not (bench or capture):
         var menu: bool = event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_7
         var pad_menu: bool = event is InputEventJoypadButton and event.pressed and event.button_index==JOY_BUTTON_START
@@ -484,10 +504,13 @@ func _physics_process(dt: float) -> void:
         trigger_down = trigger
         stick = stick.limit_length()
         impact_radius = 0
-        hero.simulate(dt,stick.rotated(Vector3.UP,cam.yaw),slide,hop,stick.x,cam.yaw-last_yaw)
+        var move_dir := stick.rotated(Vector3.UP,cam.yaw)
+        if coop: coop.tick(dt,move_dir,slide,hop,stick.x,cam.yaw-last_yaw)
+        else: hero.simulate(dt,move_dir,slide,hop,stick.x,cam.yaw-last_yaw)
         last_yaw = cam.yaw
         cam.follow(hero,dt)
         hero.visible = cam.arm > 0.85
+        if coop: return
         if playing:
             fight.step(hero,impact_radius,impact_damage,cam.yaw)
             kills = fight.state.kills
@@ -505,6 +528,15 @@ func _physics_process(dt: float) -> void:
 
 func _process(_dt: float) -> void:
     if workshop.visible: return
+    if coop:
+        hud.text = "КООП   /   "+coop.lan.status
+        if coop.lan.active:
+            hud.text += "   •   %d / 32   •   Напарник %d ОЗ" % [kills,coop.other_hp]
+            if not coop.lan.hosting and not fight.finished:
+                hud.text += "\n"+coop.lan.stats.summary()
+        else:
+            fight.banner.text = coop.lan.status
+        return
     var now := Time.get_ticks_usec()
     var elapsed := now-begin
     if bench or capture:

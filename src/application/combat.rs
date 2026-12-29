@@ -5,17 +5,14 @@ use crate::domain::{
     weapon::Weapon,
 };
 
-#[derive(Default)]
-pub struct CombatInput {
-    pub position: [f32; 3],
-    pub dashing: bool,
-    pub slam: Option<(f32, i32)>,
-}
-
+pub use crate::domain::encounter::CombatInput;
 pub struct CombatView<'a> {
     pub bots: &'a [Bot],
     pub impacts: &'a [(f32, f32)],
     pub hp: i32,
+    pub partner_hp: i32,
+    pub split: usize,
+    pub revive: f32,
     pub kills: usize,
     pub group: usize,
     pub remaining: usize,
@@ -29,26 +26,39 @@ pub struct CombatView<'a> {
 
 pub struct Combat(Encounter);
 impl Combat {
+    pub fn duo() -> Self {
+        Self(Encounter::duo())
+    }
     pub fn arena(upgraded: bool) -> Self {
         Self(Encounter::new(upgraded))
     }
     pub(super) fn floor(weapon: Weapon, route: Route, index: usize, hp: i32) -> Self {
         let count = route.rules().floors[index];
         let mut game = Encounter::configured(weapon, &[count], route == Route::Foundry);
-        game.player.hp = hp;
+        game.players[0].hp = hp;
         Self(game)
     }
     pub(super) fn exit_health(&self) -> Option<i32> {
-        let hp = self.0.player.hp;
+        let hp = self.0.players[0].hp;
         (hp > 0 && self.0.cleared()).then_some(hp)
     }
     pub fn advance(&mut self, input: CombatInput) -> CombatView<'_> {
-        let g = &mut self.0;
-        g.step(input.position, input.dashing, input.slam);
+        self.0.tick(&[input]);
+        self.view()
+    }
+    pub fn advance_duo(&mut self, inputs: [CombatInput; 2]) -> CombatView<'_> {
+        self.0.tick(&inputs);
+        self.view()
+    }
+    fn view(&self) -> CombatView<'_> {
+        let g = &self.0;
         CombatView {
             bots: &g.bots,
             impacts: &g.impacts,
-            hp: g.player.hp,
+            hp: g.players[0].hp,
+            partner_hp: g.players.get(1).map_or(0, |p| p.hp),
+            split: g.split,
+            revive: g.revive as f32 / crate::domain::encounter::REVIVE_TICKS as f32,
             kills: g.kills,
             group: g.group,
             remaining: g.remaining(),
@@ -57,7 +67,7 @@ impl Combat {
             ticks: g.ticks,
             strike: g.strike,
             countdown: g.countdown,
-            splash: g.player.weapon.radius,
+            splash: g.players[0].weapon.radius,
         }
     }
 }

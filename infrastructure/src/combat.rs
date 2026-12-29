@@ -32,6 +32,24 @@ impl Skirmish {
     }
 
     #[func]
+    fn start_duo(&mut self) {
+        self.game = Combat::duo();
+    }
+    #[func]
+    fn duo(
+        &mut self,
+        a: Vector3,
+        b: Vector3,
+        dash: Vector2,
+        slam_a: Vector2,
+        slam_b: Vector2,
+    ) -> VarDictionary {
+        snapshot(self.game.advance_duo([
+            input(a, dash.x > 0., slam_a.x, slam_a.y as i32),
+            input(b, dash.y > 0., slam_b.x, slam_b.y as i32),
+        ]))
+    }
+    #[func]
     fn simulate(&mut self, pos: Vector3, dash: bool, radius: f32, power: i32) -> VarDictionary {
         snapshot(self.game.advance(input(pos, dash, radius, power)))
     }
@@ -57,7 +75,7 @@ pub fn snapshot(g: CombatView<'_>) -> VarDictionary {
         hits.push(Vector3::new(x, 0.8, z));
     }
     vdict! {
-        "robots":robots,"hits":hits,"hp":g.hp,"kills":g.kills as i32,"group":g.group as i32,
+        "partner_hp":g.partner_hp,"split":g.split as i32,"revive":g.revive,"robots":robots,"hits":hits,"hp":g.hp,"kills":g.kills as i32,"group":g.group as i32,
         "remaining":g.remaining as i32,"wait":g.wait,"complete":g.complete,"ticks":g.ticks,
         "strike":Vector3::new(g.strike.0,0.04,g.strike.1),"countdown":g.countdown,
         "splash":g.splash

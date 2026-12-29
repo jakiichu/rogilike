@@ -149,11 +149,12 @@ func bearing(offset: Vector3, yaw: float) -> String:
 
 func step(hero, radius: float, power: int, yaw := 0.0) -> void:
     if finished: return
+    var source := raid.simulate(hero.position,hero.dashed_this_tick,radius,power) if raid else sim.simulate(hero.position,hero.dashed_this_tick,radius,power)
+    present(hero,yaw,source)
+
+func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
     var previous_hp: int = state.get("hp",100)
-    if raid:
-        state = raid.simulate(hero.position,hero.dashed_this_tick,radius,power)
-    else:
-        state = sim.simulate(hero.position,hero.dashed_this_tick,radius,power)
+    state = frame
     var danger := ""
     var soonest := 100.0
     var data: PackedFloat32Array = state.robots
@@ -210,7 +211,7 @@ func step(hero, radius: float, power: int, yaw := 0.0) -> void:
     if raid:
         message.text = "ОЗ %d    /    Этаж %d из 3    /    Осталось %d    /    К лифту после зачистки" % [state.hp,raid.floor_index()+1,state.remaining]
     banner.text = danger
-    if state.hp<=0:
+    if not coop and state.hp<=0:
         finished = true
         banner.text = "Гоблин погиб   •   Уничтожено %d\nR / Back   Повторить" % state.kills
         if raid: banner.text = "Гоблин погиб  •  Оружие и карманы сохранены\nR / Back   В мастерскую"
@@ -219,7 +220,7 @@ func step(hero, radius: float, power: int, yaw := 0.0) -> void:
         var offset: Vector3 = (EXIT-hero.position).slide(Vector3.UP)
         banner.text = "Выход   %s   •   %d м" % [bearing(offset,yaw),roundi(offset.length())]
         if raid: banner.text = "Лифт   %s   •   %d м" % [bearing(offset,yaw),roundi(offset.length())]
-        if offset.length()<=2 and hero.is_on_floor():
+        if not coop and offset.length()<=2 and hero.is_on_floor():
             finished = true
             banner.text = "Цех зачищен   •   %.2f с до зачистки\nR / Back   Повторить" % (state.ticks/60.0)
     elif state.countdown>0 and (danger.is_empty() or state.countdown<soonest):
