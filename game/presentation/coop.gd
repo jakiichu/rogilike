@@ -2,6 +2,7 @@ extends Node
 
 const Runner = preload("res://infrastructure/runner.gd")
 const Lan = preload("res://infrastructure/lan.gd")
+const GoblinVisual = preload("res://presentation/goblin_visual.gd")
 var lan := Lan.new()
 var playback := preload("res://presentation/snapshot_buffer.gd").new()
 var latest := {}
@@ -18,7 +19,9 @@ func setup(scene, args: PackedStringArray) -> void:
     lan.name = "Lan"
     add_child(lan)
     arena.decks.add_child(mate)
-    arena.place(mate.visual,arena.hero.visual.get_child(0).mesh)
+    var mate_visual = GoblinVisual.new()
+    mate_visual.body = mate
+    mate.visual.add_child(mate_visual)
     arena.place(mate.visual,arena.held.ratchet)
     mate.visual.get_child(1).position.y = 0.94
     tag.position.y = 2.45

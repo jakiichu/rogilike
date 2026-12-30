@@ -148,21 +148,6 @@ func build(scene) -> void:
     charge_light.position = Vector3(0.64,0,-1.34)
     arena.arms.add_child(charge_light)
     charge_light.hide()
-    for slot in 3:
-        var pieces := []
-        for side in [-1,1]:
-            if slot==0:
-                pieces.append([Vector3(side*0.28,0.17,-0.05),Vector3(0.47,0.31,0.72),"367592"])
-                pieces.append([Vector3(side*0.28,0.16,0.32),Vector3(0.32,0.17,0.08),COLORS[slot]])
-            elif slot==1:
-                pieces.append([Vector3(side*0.37,0.48,0),Vector3(0.33,0.33,0.68),"536830"])
-                pieces.append([Vector3(side*0.37,0.5,0.35),Vector3(0.31,0.1,0.05),COLORS[slot]])
-            else:
-                pieces.append([Vector3(0,1.05,0.69),Vector3(0.36,0.12,0.05) if side==1 else Vector3(0.12,0.36,0.05),"ff5845"])
-                pieces.append([Vector3(side*0.48,1.16,0),Vector3(0.23,0.24,0.72),"efefcd"])
-        arena.place(arena.hero.visual,arena.model(pieces))
-        wearables.append(arena.hero.visual.get_child(-1))
-        wearables[-1].hide()
     hide()
     bubble.hide()
     overlay.hide()
@@ -365,7 +350,7 @@ func tick() -> void:
         hero.velocity.y = 0
     if frame.pulse>0: arena.show_impact(frame.pulse,0)
     bubble.visible = frame.shield>0
-    for i in 3: wearables[i].visible = frame.variants[i]!=0
+    for i in mini(wearables.size(),3): wearables[i].visible = frame.variants[i]!=0
     if previous!=frame.gun:
         if fight.swing: fight.swing.kill()
         arena.arms.rotation = Vector3.ZERO
