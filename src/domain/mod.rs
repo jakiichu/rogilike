@@ -3,6 +3,7 @@ pub mod encounter;
 pub mod loadout;
 pub mod player;
 pub mod progression;
+mod reinforcements;
 pub mod route;
 pub mod weapon;
 pub const HZ: u32 = 60;

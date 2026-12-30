@@ -45,7 +45,7 @@ impl Garage {
         let mut encounter = if home {
             Encounter::configured(Weapon::preset(false), &[1], false)
         } else {
-            Encounter::new(false)
+            Encounter::yard()
         };
         encounter.players[0].hp = kit.talents.max_hp();
         encounter.players[0].equip(kit.weapon());
@@ -167,14 +167,20 @@ impl Garage {
         if self.home {
             self.combat.0.practice(input);
         } else {
-            let fighting = self.combat.0.remaining() > 0;
-            if self.combat.advance(input).remaining == 0 && fighting {
-                self.profile.award();
+            let previous = self.combat.0.kills;
+            let kills = self.combat.advance(input).kills;
+            for threshold in [6, 16, 32] {
+                if previous < threshold && kills >= threshold {
+                    self.profile.award();
+                }
             }
             self.unlocked |= self.combat.0.kills >= 3;
             self.combat.0.players[0].kit.as_mut().unwrap().artifacts =
                 (self.combat.0.kills / 6) as u32;
         }
+    }
+    pub fn yard_status(&self) -> (u32, Option<[f32; 2]>) {
+        self.combat.0.yard_status()
     }
     pub fn view(&self) -> CombatView<'_> {
         self.combat.view()
@@ -186,6 +192,42 @@ mod tests {
     use super::*;
     use crate::domain::kit::MELEE;
 
+    #[test]
+    fn yard_moving_player_can_finish_and_keep_three_points() {
+        let mut game = Garage::default();
+        game.equip(RANGED, false);
+        game.enter(false);
+        let mut totals = [0; 3];
+        for tick in 1..=4500 {
+            let angle = (tick.min(3600) as f32) * 0.005;
+            let t = (tick % 60) as f32 / 60.;
+            let position = [
+                30. * angle.sin(),
+                (12. * t - 15. * t * t).max(0.),
+                30. * angle.cos(),
+            ];
+            game.advance(
+                CombatInput {
+                    position,
+                    dashing: false,
+                    slam: None,
+                },
+                2 | 4 | 32 | 64 | 128 | 256,
+            );
+            let view = game.view();
+            if tick <= 3600 && tick % 1200 == 0 {
+                totals[tick / 1200 - 1] = view.kills + view.remaining;
+            }
+            if view.complete {
+                break;
+            }
+        }
+        println!("Moving player, cumulative arrivals: {totals:?}");
+        assert!(game.view().complete);
+        assert!(game.view().kills >= 32);
+        game.enter(true);
+        assert_eq!(game.profile().total(), 4);
+    }
     #[test]
     fn charge_cancel_and_separate_skill_recovery() {
         let mut garage = Garage::default();

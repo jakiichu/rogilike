@@ -133,6 +133,11 @@ func run() -> void:
     pad(JOY_BUTTON_START)
     check(inv.visible,"start opens inventory")
     click(inv.go)
+    check(g.frame.spawn_seconds==60 and g.frame.remaining==4 and g.yard.warning.visible,"timed assault and hatch warning")
+    check(g.yard.visible and scene.hero.arena_limit==60 and not scene.rails.collision_layer,"large yard enabled")
+    if DisplayServer.get_name()!="headless":
+        await RenderingServer.frame_post_draw
+        root.get_texture().get_image().save_png("/tmp/foundry-yard.png")
     press(KEY_I)
     click(inv.slots[5])
     check(inv.visible and not inv.go.visible and not inv.picker.visible,"read only outside garage")
@@ -144,7 +149,7 @@ func run() -> void:
     for i in 500:
         g.tick()
         if g.frame.kills>=6: break
-    check(g.frame.points==2 and g.store.restore(other) and other.talents().total==2,"wave awards one saved point")
+    check(g.frame.points==2 and g.store.restore(other) and other.talents().total==2,"six kills award one saved point")
     check(not g.sim.learn(0),"no spending in battle")
     check(g.frame.unlocked and g.frame.kills>=3,"unlock in combat")
     press(KEY_R)

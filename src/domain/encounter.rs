@@ -1,5 +1,8 @@
 //! Playable encounter, separate from the constant-load benchmark.
-use super::{HZ, Pos};
+use super::{
+    HZ, Pos,
+    reinforcements::{DURATION, Reinforcements},
+};
 const GROUPS: [usize; 3] = [6, 10, 16];
 use super::player::Player;
 use crate::domain::weapon::Weapon;
@@ -67,6 +70,7 @@ pub struct Encounter {
     pub ticks: u32,
     groups: Vec<usize>,
     hard: bool,
+    yard: Option<Reinforcements>,
     pub impacts: Vec<(f32, f32)>,
     pub strike: (f32, f32),
     pub countdown: u32,
@@ -81,6 +85,9 @@ impl Encounter {
         game
     }
     pub(crate) fn configured(weapon: Weapon, groups: &[usize], hard: bool) -> Self {
+        Self::build(weapon, groups, hard, false)
+    }
+    fn build(weapon: Weapon, groups: &[usize], hard: bool, yard: bool) -> Self {
         let mut game = Self {
             bots: Vec::new(),
             players: vec![Player::new(weapon)],
@@ -93,12 +100,57 @@ impl Encounter {
             ticks: 0,
             groups: groups.to_vec(),
             hard,
+            yard: yard.then(Reinforcements::default),
             impacts: Vec::new(),
             countdown: 0,
             strike: (0., 0.),
         };
-        game.spawn(&[]);
+        if yard {
+            game.group = 1;
+            for y in [-14., 14.] {
+                game.spawn_pair(Pos { x: 0., y });
+            }
+        } else {
+            game.spawn(&[]);
+        }
         game
+    }
+    pub const YARD_LIMIT: f32 = 60.;
+    pub fn yard_pads() -> impl Iterator<Item = [f32; 2]> {
+        [-54., -45., -36., -14., 0., 14., 36., 45., 54.]
+            .into_iter()
+            .flat_map(|z| (-3..=3).map(move |x| [x as f32 * 17., z]))
+            .filter(|p| *p != [0., 0.])
+    }
+    pub(crate) fn yard() -> Self {
+        Self::build(Weapon::preset(false), &[], false, true)
+    }
+    pub fn yard_status(&self) -> (u32, Option<[f32; 2]>) {
+        (
+            DURATION.saturating_sub(self.ticks),
+            self.yard
+                .as_ref()
+                .and_then(|r| r.pending)
+                .map(|p| [p.x, p.y]),
+        )
+    }
+    fn spawn_pair(&mut self, pad: Pos) {
+        for dx in [-0.95, 0.95] {
+            let index = self.kills + self.remaining();
+            let mut bot = Bot::new(
+                Pos {
+                    x: pad.x + dx,
+                    ..pad
+                },
+                self.group > 1 && index.is_multiple_of(5),
+            );
+            bot.interceptor = bot.max_hp == 100 && index % 2 == 1;
+            if let Some(slot) = self.bots.iter_mut().find(|b| b.hp == 0) {
+                *slot = bot;
+            } else {
+                self.bots.push(bot);
+            }
+        }
     }
     fn spawn(&mut self, inputs: &[CombatInput]) {
         let count = self.groups[self.group];
@@ -129,13 +181,22 @@ impl Encounter {
                     );
                 }
             }
-            let mut bot = Bot::new(p, (self.hard || self.group > 1) && i % 5 == 0);
-            bot.interceptor = bot.max_hp == 100 && i % 2 == 1;
-            self.bots.push(bot);
+            self.add_bot(p);
         }
     }
+    fn add_bot(&mut self, p: Pos) {
+        let i = self.bots.len();
+        let mut bot = Bot::new(p, (self.hard || self.group > 1) && i.is_multiple_of(5));
+        bot.interceptor = bot.max_hp == 100 && i % 2 == 1;
+        self.bots.push(bot);
+    }
     pub fn cleared(&self) -> bool {
-        self.group == self.groups.len() && self.remaining() == 0
+        let done = if self.yard.is_some() {
+            self.ticks >= DURATION
+        } else {
+            self.group == self.groups.len()
+        };
+        done && self.remaining() == 0
     }
     pub fn remaining(&self) -> usize {
         self.bots.iter().filter(|b| b.hp > 0).count()
@@ -290,6 +351,17 @@ impl Encounter {
             }
             return;
         }
+        if self.yard.is_some() {
+            self.group = Reinforcements::phase(self.ticks) + 1;
+            let alive = self.remaining();
+            if let Some(pad) = self
+                .yard
+                .as_mut()
+                .and_then(|r| r.update(self.ticks, inputs[0].pos(), alive, Self::yard_pads()))
+            {
+                self.spawn_pair(pad);
+            }
+        }
         let before = self.remaining();
         for bot in &mut self.bots {
             if bot.hp == 0 {
@@ -355,9 +427,15 @@ impl Encounter {
                 }
             }
         }
+        let limit = if self.yard.is_some() {
+            Self::YARD_LIMIT
+        } else {
+            20.
+        };
+        let edge = limit - 0.7;
         for b in &mut self.bots {
-            b.pos.x = b.pos.x.clamp(-19.3, 19.3);
-            b.pos.y = b.pos.y.clamp(-19.3, 19.3);
+            b.pos.x = b.pos.x.clamp(-edge, edge);
+            b.pos.y = b.pos.y.clamp(-edge, edge);
             for (p, input) in self.players.iter().zip(inputs) {
                 if let Some((r, power)) = input.slam
                     && p.hp > 0
@@ -410,7 +488,10 @@ impl Encounter {
             if self.countdown == 0 && self.ticks.is_multiple_of(210) {
                 let target = self.players.iter().position(|p| p.hp > 0).unwrap_or(leader);
                 let aim = inputs[target].pos().offset(motion[target], 36.);
-                self.strike = (aim.x.clamp(-19., 19.), aim.y.clamp(-19., 19.));
+                self.strike = (
+                    aim.x.clamp(1. - limit, limit - 1.),
+                    aim.y.clamp(1. - limit, limit - 1.),
+                );
                 self.countdown = 42;
             } else if self.countdown > 0 {
                 self.countdown -= 1;
@@ -432,7 +513,7 @@ impl Encounter {
 
         self.xp.award(before - left);
         self.kills += before - left;
-        if left == 0 && !self.cleared() {
+        if self.yard.is_none() && left == 0 && !self.cleared() {
             self.wait = 90;
             for p in &mut self.players {
                 p.reset_attack();
@@ -444,6 +525,45 @@ impl Encounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn yard_timer_caps_reuse_and_exit() {
+        let mut g = Encounter::yard();
+        g.players[0].weapon.damage = 0;
+        let hero = [60., 0., 60.];
+        for tick in 1..=DURATION {
+            let previous = g.yard_status().1;
+            let spawned = g.remaining() + g.kills;
+            g.step(hero, true, (tick == 1800).then_some((200., 500)));
+            assert!(g.bots.len() <= [6, 10, 16][g.group - 1]);
+
+            if g.remaining() + g.kills > spawned {
+                let [x, z] = previous.unwrap();
+                assert!((14.0..=36.0).contains(&(x - 60.).hypot(z - 60.)));
+            }
+            if tick == 1260 {
+                assert_eq!(g.strike, (59., 59.));
+            }
+            assert!(!g.cleared());
+        }
+        assert_eq!(g.yard_status(), (0, None));
+        g.step(hero, true, Some((200., 500)));
+        assert!(g.cleared());
+    }
+    #[test]
+    fn yard_warns_again_if_player_reaches_hatch() {
+        let mut g = Encounter::yard();
+        g.step([0.; 3], true, Some((200., 500)));
+        assert!(!g.cleared());
+        let [x, z] = g.yard_status().1.unwrap();
+        g.step([x, 0., z], true, None);
+        assert_ne!(g.yard_status().1, Some([x, z]));
+        for _ in 0..35 {
+            g.step([x, 0., z], true, None);
+        }
+        assert_eq!(g.remaining(), 0);
+        g.step([x, 0., z], true, None);
+        assert_eq!(g.remaining(), 2);
+    }
     #[test]
     fn spin_hits_both_sides_and_counts_kills() {
         use crate::domain::kit::{Kit, MELEE};

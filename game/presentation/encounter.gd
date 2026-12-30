@@ -3,6 +3,17 @@ extends Node3D
 const EXIT := Vector3(0,0,-17)
 const STRIDE := 8
 var raid: Workshop
+const Yard = preload("res://presentation/foundry_yard.gd")
+var yard: Yard
+
+func surface(node: Node3D, point: Vector3, offset: float) -> void:
+    node.position = point+Vector3.UP*offset
+    node.rotation.x = 0
+    if yard:
+        node.position.y += yard.elevation(point.z)
+        if absf(point.z)>yard.LOW and absf(point.z)<yard.HIGH:
+            node.rotation.x = -signf(point.z)*atan2(yard.RISE,yard.HIGH-yard.LOW)
+
 var arms: Node3D
 var swing: Tween
 const KINDS := ["stick","hammer","ratchet","riveter"]
@@ -141,6 +152,7 @@ func reset(active: bool, mods: bool) -> void:
     banner.text = ""
     message.text = ""
     press.hide()
+    exit_marker.position = (yard.EXIT if yard else EXIT)+Vector3.UP*0.08
     exit_marker.hide()
     for i in robots.size():
         robots[i].hide()
@@ -164,7 +176,7 @@ func trace(start: Vector3, end: Vector3, radius: float) -> void:
 func splash(end: Vector3, radius: float) -> void:
     if radius>0:
         var pulse := ring(Color("ffab38"),effects)
-        pulse.position = Vector3(end.x,0.09,end.z)
+        surface(pulse,Vector3(end.x,0,end.z),0.09)
         pulse.scale = Vector3.ONE*0.2
         pulse.reset_physics_interpolation()
         var tween := pulse.create_tween()
@@ -204,7 +216,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
         if not body.visible: continue
         var heavy := data[k+3]>100
         body.scale = Vector3.ONE*(1.45 if heavy else 1.0)
-        body.position = Vector3(data[k],0,data[k+1])
+        body.position = Vector3(data[k],yard.elevation(data[k+1]) if yard else 0,data[k+1])
         var dir: Vector3 = hero.position-body.position
         body.rotation.y = atan2(dir.x,dir.z)
         if fresh: body.reset_physics_interpolation()
@@ -221,11 +233,12 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
                 danger = "Атака  %s    •    Прыжок или рывок" % bearing(-dir,yaw)
             var warning: MeshInstance3D = warnings[i]
             warning.show()
-            warning.position = body.position+Vector3.UP*0.06
+            surface(warning,Vector3(data[k],0,data[k+1]),0.06)
             warning.scale = Vector3(data[k+5],1,data[k+5])
     var start: Vector3 = hero.position+Vector3.UP
     for i in state.hits.size():
         var hit: Vector3 = state.hits[i]
+        if yard: hit.y += yard.elevation(hit.z)
         if melee and i==0:
             var local := arms.get_parent_node_3d().to_local(to_global(hit))
             var aim := atan2(-local.x,-local.z)
@@ -239,7 +252,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
             trace(start,hit,state.splash)
         start = hit
     press.visible = state.countdown>0
-    press.position = state.strike
+    surface(press,state.strike,0)
     press.scale = Vector3(3,1,3)
     flash.color = Color(1,0.08,0.03,0.34 if state.hp<previous_hp else maxf(0,flash.color.a-0.025))
     hero.dash_period = state.perks.cooldown
@@ -265,7 +278,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
         if raid: banner.text = "Гоблин погиб  •  Оружие и карманы сохранены\nR / Back   В мастерскую"
     elif state.complete:
         exit_marker.show()
-        var offset: Vector3 = (EXIT-hero.position).slide(Vector3.UP)
+        var offset: Vector3 = (exit_marker.position-hero.position).slide(Vector3.UP)
         banner.text = "Выход   %s   •   %d м" % [bearing(offset,yaw),roundi(offset.length())]
         if raid: banner.text = "Лифт   %s   •   %d м" % [bearing(offset,yaw),roundi(offset.length())]
         if not coop and offset.length()<=2 and hero.is_on_floor():

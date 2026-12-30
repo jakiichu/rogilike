@@ -1,5 +1,6 @@
 use super::combat::{input, snapshot};
 use goblin_sim::application::garage::Garage;
+use goblin_sim::domain::encounter::Encounter;
 use godot::prelude::*;
 
 #[derive(GodotClass)]
@@ -10,6 +11,16 @@ struct GarageSim {
 
 #[godot_api]
 impl GarageSim {
+    #[func]
+    fn yard_limit(&self) -> f32 {
+        Encounter::YARD_LIMIT
+    }
+    #[func]
+    fn yard_pads(&self) -> PackedVector2Array {
+        Encounter::yard_pads()
+            .map(|[x, z]| Vector2::new(x, z))
+            .collect()
+    }
     #[func]
     fn load_talents(&mut self, total: i32, mask: i32) -> bool {
         self.game.restore_profile(total as u32, mask as u32)
@@ -38,6 +49,14 @@ impl GarageSim {
         let mut frame = snapshot(self.game.view());
         let timers: PackedFloat32Array = k.remaining.iter().map(|n| *n as f32 / 60.).collect();
         let variants: PackedByteArray = k.variants.iter().map(|v| u8::from(*v)).collect();
+        if !self.game.home {
+            let (ticks, pad) = self.game.yard_status();
+            frame.set("spawn_seconds", ticks.div_ceil(60));
+            frame.set(
+                "hatch",
+                pad.map(|[x, z]| Vector2::new(x, z)).unwrap_or_default(),
+            );
+        }
         frame.set("timers", timers);
         frame.set("variants", variants);
         frame.set(

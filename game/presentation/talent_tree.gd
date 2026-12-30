@@ -61,7 +61,7 @@ func refresh() -> void:
     profile = parent_ui.garage.sim.talents()
     confirming = false
     refund.text = "Вернуть все очки"
-    hint.text = "Все 9 очков получены. Можно бесплатно перераспределить их в гараже." if profile.total==9 else "Один талант стоит одно очко. Зачисти волну, чтобы получить ещё одно."
+    hint.text = "Все 9 очков получены. Можно бесплатно перераспределить их в гараже." if profile.total==9 else "Один талант стоит одно очко. По очку за 6, 16 и 32 убийства за выезд."
     count.text = "Очки   %d     •     Изучено   %d / 9" % [profile.free,profile.total-profile.free]
     for id in 9:
         var root := id-id%3
@@ -81,7 +81,7 @@ func explain(id: int) -> void:
         note.text = "Не удалось сохранить профиль. Проверь доступ к папке сохранений."
     elif known(id): note.text = "Талант уже действует. Сброс возвращает все потраченные очки."
     elif id!=root and not known(root): note.text = "Сначала изучи «%s»." % NAMES[root]
-    elif profile.free==0: note.text = "Нет свободных очков. Зачисти волну или верни потраченные очки."
+    elif profile.free==0: note.text = "Нет свободных очков. Уничтожай роботов в выезде или верни потраченные очки."
     else: note.text = "Выбери «%s», чтобы потратить 1 очко. Оба ответвления можно изучить." % NAMES[id]
 
 func learn(id: int) -> void:

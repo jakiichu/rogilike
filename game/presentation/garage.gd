@@ -8,6 +8,8 @@ const SKILLS := ["Круговой удар","Землетрясение","Мо�
 const INFO := [["Рывок • 0,65 с","Длинный рывок • 1,8 с"],["100 урона / 7 м","210 урона / 4 м"],["Защита на 2 с","+40 ОЗ"],["52 урона • 3,2 м","110 + взрыв • 3,6 м"],["35 за пулю • 15 м","110 за выстрел • 15 м"]]
 const COLORS := ["5be3ff","a6e64a","ff9571","ffbe44","ffbe44","47ffbd"]
 var inventory := preload("res://presentation/inventory.gd").new()
+var yard := preload("res://presentation/foundry_yard.gd").new()
+var radar := preload("res://presentation/yard_radar.gd").new()
 var sim := GarageSim.new()
 var store := preload("res://infrastructure/talent_store.gd").new()
 var saved := true
@@ -38,6 +40,7 @@ func sign_at(point: Vector3, title: String, tint: Color) -> void:
 
 func build(scene) -> void:
     arena = scene
+    arena.add_child(yard)
     saved = store.restore(sim)
     add_child(walls)
     walls.collision_layer = 0
@@ -105,6 +108,10 @@ func build(scene) -> void:
     prompt.add_theme_font_size_override("font_size",21)
     prompt.add_theme_constant_override("outline_size",8)
     overlay.add_child(prompt)
+    radar.position = Vector2(1168,112)
+    radar.garage = self
+    radar.hide()
+    overlay.add_child(radar)
     overlay.add_child(inventory)
     inventory.build(self)
     inventory.equipped.connect(equip)
@@ -156,7 +163,18 @@ func enter(lobby: bool) -> void:
     arena.training = false
     arena.playing = true
     arena.upgraded = false
+    if not home and yard.pads.is_empty():
+        yard.build(arena,sim)
+    yard.activate(not home)
+    radar.visible = not home
+    arena.cam.environment.fog_density = 0.009 if home else 0.003
+    arena.fight.yard = null if home else yard
     arena.reset()
+    if not home:
+        arena.rails.hide()
+        arena.rails.collision_layer = 0
+        arena.combat_border.hide()
+        arena.hero.arena_limit = yard.limit
     walls.collision_layer = 1 if home else 0
     visible = home
     overlay.show()
@@ -168,6 +186,9 @@ func enter(lobby: bool) -> void:
 
 func leave() -> void:
     active = false
+    yard.activate(false)
+    arena.fight.yard = null
+    arena.cam.environment.fog_density = 0.009
     walls.collision_layer = 0
     hide()
     overlay.hide()
@@ -263,7 +284,14 @@ func tick() -> void:
         hero.position.z = clampf(hero.position.z,-16.5,8)
     var previous: int = frame.get("gun",-1)
     var points: int = frame.get("points",0)
-    frame = sim.step(hero.position,hero.dashed_this_tick,buttons)
+    var pos: Vector3 = hero.position
+    if not home: pos.y = maxf(0,pos.y-yard.elevation(pos.z))
+    frame = sim.step(pos,hero.dashed_this_tick,buttons)
+    if not home:
+        yard.launch(hero)
+        yard.signal_hatch(frame.hatch,frame.ticks)
+        radar.queue_redraw()
+        frame.target.y += yard.elevation(frame.target.z)
     buttons = 0
     if points>0 and frame.points>points: saved = store.save(sim.talents())
     hero.run_speed = hero.SPEED*frame.speed*(1.4 if frame.buffs[3]>0 else 1.0)
@@ -336,7 +364,12 @@ func render() -> void:
             hint = gate+"   Начать выезд     •     I / "+menu+"   Инвентарь"
     elif not arena.fight.finished: hint = "I / "+menu+"   Инвентарь"
     prompt.text = hint
-    var info := ("ГАРАЖ   /   01     •     0   Полигон" if home else "ЦЕХ    •    %d / 32    •    R / Back   В гараж" % frame.kills)
+    var info := "ГАРАЖ   /   01     •     0   Полигон"
+    if not home:
+        var status := "Натиск %d / 3   •   %d с" % [frame.group,frame.spawn_seconds]
+        if frame.spawn_seconds==0: status = "К выходу" if frame.complete else "Добей роботов"
+        info = "%s   •   %s   •   Врагов %d" % [yard.sector(arena.hero.position.z),status,frame.remaining]
+        info += "\nУбито %d    •    R / Back   В гараж" % frame.kills
     info += "\nАвтоатака     C / "+skill+"   Навык оружия"
     info += "\nОЗ %d    •    %s" % [frame.hp,"Заклёпочник открыт" if frame.unlocked else "До открытия Заклёпочника   %d / 3" % mini(3,frame.kills)]
     info += "\nТаланты   •   %d очк." % frame.free + ("     T   Древо" if home else "     •   В гараже")
