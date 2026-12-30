@@ -9,6 +9,8 @@ const INFO := [["Рывок • 0,65 с","Длинный рывок • 1,8 с"]
 const COLORS := ["5be3ff","a6e64a","ff9571","ffbe44","ffbe44","47ffbd"]
 var inventory := preload("res://presentation/inventory.gd").new()
 var sim := GarageSim.new()
+var store := preload("res://infrastructure/talent_store.gd").new()
+var saved := true
 var arena
 var active := false
 var home := true
@@ -36,6 +38,7 @@ func sign_at(point: Vector3, title: String, tint: Color) -> void:
 
 func build(scene) -> void:
     arena = scene
+    saved = store.restore(sim)
     add_child(walls)
     walls.collision_layer = 0
     arena.block(walls,Vector3(0,2,-17.5),Vector3(20,5,0.6))
@@ -193,6 +196,15 @@ func equip(slot: int, variant: int) -> void:
         inventory.refresh(frame)
         render()
 
+func learn(id: int) -> void:
+    if not sim.learn(id): return
+    var profile := sim.talents()
+    saved = store.save(profile)
+    frame.max_hp = profile.max_hp
+    frame.hp = profile.max_hp
+    frame.free = profile.free
+    render()
+
 func open_inventory() -> void:
     buttons = 0
     inventory.open(self)
@@ -230,6 +242,10 @@ func command(event: InputEvent) -> bool:
         KEY_Q: buttons |= 2
         KEY_F: buttons |= 4
         KEY_TAB: buttons |= 16
+        KEY_T:
+            if home:
+                open_inventory()
+                inventory.open_talents()
         KEY_I: open_inventory()
         KEY_E:
             if at_gate(): enter(false)
@@ -246,9 +262,11 @@ func tick() -> void:
         hero.position.x = clampf(hero.position.x,-9.1,9.1)
         hero.position.z = clampf(hero.position.z,-16.5,8)
     var previous: int = frame.get("gun",-1)
+    var points: int = frame.get("points",0)
     frame = sim.step(hero.position,hero.dashed_this_tick,buttons)
     buttons = 0
-    hero.run_speed = hero.SPEED*(1.4 if frame.buffs[3]>0 else 1.0)
+    if points>0 and frame.points>points: saved = store.save(sim.talents())
+    hero.run_speed = hero.SPEED*frame.speed*(1.4 if frame.buffs[3]>0 else 1.0)
     if frame.dash_time>0:
         hero.dash_left = frame.dash_time
         hero.velocity.y = 0
@@ -321,6 +339,8 @@ func render() -> void:
     var info := ("ГАРАЖ   /   01     •     0   Полигон" if home else "ЦЕХ    •    %d / 32    •    R / Back   В гараж" % frame.kills)
     info += "\nАвтоатака     C / "+skill+"   Навык оружия"
     info += "\nОЗ %d    •    %s" % [frame.hp,"Заклёпочник открыт" if frame.unlocked else "До открытия Заклёпочника   %d / 3" % mini(3,frame.kills)]
+    info += "\nТаланты   •   %d очк." % frame.free + ("     T   Древо" if home else "     •   В гараже")
+    if not saved: info += "   •   Ошибка сохранения"
     var belt_line := ""
     for i in 4:
         var id: int = frame.belt[i]

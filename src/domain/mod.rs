@@ -53,3 +53,4 @@ impl Rng {
 }
 pub mod crafting;
 pub mod kit;
+pub mod talents;

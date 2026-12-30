@@ -32,6 +32,8 @@ func _initialize() -> void:
 
 func run() -> void:
     var scene = load("res://garage.tscn").instantiate()
+    var path := "user://test_talents_%d.cfg" % OS.get_process_id()
+    scene.garage.store.file = path
     root.add_child(scene)
     for i in 5: await physics_frame
     var g = scene.garage
@@ -41,6 +43,33 @@ func run() -> void:
         await RenderingServer.frame_post_draw
         root.get_texture().get_image().save_png("/tmp/garage.png")
     var inv = g.inventory
+    press(KEY_T)
+    var tree = inv.talents
+    check(tree.visible and g.sim.talents().free==1,"new profile and talent shortcut")
+    click(tree.nodes[1])
+    check(g.sim.talents().free==1,"requires parent")
+    click(tree.nodes[0])
+    check(g.sim.talents().free==0 and g.frame.hp==120,"health talent")
+    if DisplayServer.get_name()!="headless":
+        await RenderingServer.frame_post_draw
+        root.get_texture().get_image().save_png("/tmp/goblin-talents.png")
+    var other := GarageSim.new()
+    check(g.store.restore(other) and other.talents().mask==1,"restore from disk")
+    click(tree.refund)
+    check(g.sim.talents().mask==1,"refund confirmation")
+    click(tree.refund)
+    check(g.sim.talents().free==1 and g.frame.hp==100,"free refund")
+    pad(JOY_BUTTON_B)
+    pad(JOY_BUTTON_A)
+    pad(JOY_BUTTON_DPAD_RIGHT)
+    pad(JOY_BUTTON_A)
+    g.tick()
+    check(tree.visible and g.sim.talents().mask==8 and is_equal_approx(scene.hero.run_speed,scene.hero.SPEED*1.1),"controller buys sprint talent")
+    click(tree.refund)
+    click(tree.refund)
+    pad(JOY_BUTTON_B)
+    pad(JOY_BUTTON_B)
+    check(not inv.visible,"back to garage")
     press(KEY_I)
     await process_frame
     check(inv.visible and inv.slots[5].has_focus(),"inventory anywhere")
@@ -114,7 +143,9 @@ func run() -> void:
     check(g.frame.buffs[3]>0 and scene.hero.run_speed>10,"equipped sprint potion")
     for i in 500:
         g.tick()
-        if g.frame.unlocked: break
+        if g.frame.kills>=6: break
+    check(g.frame.points==2 and g.store.restore(other) and other.talents().total==2,"wave awards one saved point")
+    check(not g.sim.learn(0),"no spending in battle")
     check(g.frame.unlocked and g.frame.kills>=3,"unlock in combat")
     press(KEY_R)
     press(KEY_E)
@@ -128,4 +159,5 @@ func run() -> void:
     check(scene.training and not g.active,"legacy training")
     press(KEY_8)
     check(g.active and g.frame.gun==3,"reopen garage")
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
     quit(1 if failed else 0)

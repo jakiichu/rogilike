@@ -73,6 +73,7 @@ impl Belt {
 
 #[derive(Default)]
 pub struct Kit {
+    pub talents: super::talents::Talents,
     pub variants: [bool; 5],
     pub remaining: [u32; 5],
     pub ranged: bool,
@@ -106,7 +107,10 @@ impl Kit {
             weapon.bounces += 1;
         }
         weapon.damage = weapon.damage
-            * (100 + 10 * self.artifacts as i32 + if self.belt.active[1] > 0 { 30 } else { 0 })
+            * (100
+                + self.talents.damage_percent(weapon.melee())
+                + 10 * self.artifacts as i32
+                + if self.belt.active[1] > 0 { 30 } else { 0 })
             / 100;
         if self.belt.active[2] > 0 {
             weapon.period = weapon.period * 2 / 3;

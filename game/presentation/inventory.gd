@@ -21,6 +21,8 @@ var icons := []
 var images := []
 var main := Control.new()
 var picker := Control.new()
+var talents := preload("res://presentation/talent_tree.gd").new()
+var talent_button: Button
 var close_button: Button
 var go: Button
 var back: Button
@@ -123,7 +125,18 @@ func build(scene) -> void:
     go = button(main,Rect2(836,485,226,56),"Начать выезд   →")
     go.add_theme_stylebox_override("normal",box(Color("166552"),MINT,1))
     go.pressed.connect(func(): depart.emit())
+    talent_button = button(main,Rect2(836,413,226,56),"Таланты")
+    talent_button.pressed.connect(open_talents)
+    talents.position = main.position
+    add_child(talents)
+    talents.build(self)
     picker.hide()
+
+func open_talents() -> void:
+    if not home: return
+    picker.hide()
+    main.hide()
+    talents.open()
 
 func current(slot: int) -> int:
     if slot<5: return state.variants[slot]
@@ -160,6 +173,8 @@ func open(scene) -> void:
     show()
     picker.hide()
     main.show()
+    talents.hide()
+    talent_button.visible = home
     go.visible = home
     refresh(scene.frame)
     slots[last_slot].grab_focus()
@@ -167,6 +182,7 @@ func open(scene) -> void:
 
 func refresh(frame: Dictionary) -> void:
     state = frame
+    talent_button.text = "Таланты    •    %d очк." % garage.sim.talents().free
     for i in 10:
         var id := current(i)
         icons[i].texture = images[6+id if i>=6 else i]
@@ -211,6 +227,12 @@ func choose(id: int) -> void:
     back_out()
 
 func back_out() -> void:
+    if talents.visible:
+        talents.hide()
+        main.show()
+        refresh(garage.frame)
+        talent_button.grab_focus()
+        return
     if not picker.visible:
         dismissed.emit()
         return
@@ -226,12 +248,14 @@ func close() -> void:
 func move_focus(direction: Vector2i) -> void:
     var source := get_viewport().gui_get_focus_owner()
     if not source:
-        if picker.visible: back.grab_focus()
+        if talents.visible: talents.nodes[0].grab_focus()
+        elif picker.visible: back.grab_focus()
         else: slots[last_slot].grab_focus()
         return
     var nodes := choices.duplicate() if picker.visible else slots.duplicate()
-    if picker.visible: nodes.append(back)
-    elif home: nodes.append(go)
+    if talents.visible: nodes = talents.navigation.duplicate()
+    elif picker.visible: nodes.append(back)
+    elif home: nodes.append_array([talent_button,go])
     nodes.append(close_button)
     var score := INF
     var best: Button
@@ -266,6 +290,8 @@ func command(event: InputEvent) -> bool:
             JOY_BUTTON_A:KEY_ENTER,JOY_BUTTON_B:KEY_ESCAPE,JOY_BUTTON_START:KEY_ESCAPE}.get(event.button_index,-1)
     else: return false
     match key:
+        KEY_T:
+            if home and not talents.visible: open_talents()
         KEY_LEFT,KEY_A: move_focus(Vector2i.LEFT)
         KEY_RIGHT,KEY_D: move_focus(Vector2i.RIGHT)
         KEY_UP,KEY_W: move_focus(Vector2i.UP)

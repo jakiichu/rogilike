@@ -44,9 +44,9 @@
 <text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="150" y="944" fill="#ffca73">Артефакты и таланты</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="993" fill="#edf5ff">За каждые 6 роботов гоблин получает Зубчатку. Одна</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1023" fill="#edf5ff">даёт +10% к базовому урону автоатак, две — +20%.</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1053" fill="#edf5ff">После выезда они пропадают. Древо талантов пока в</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1083" fill="#edf5ff">планах. Зелье усиливает на несколько секунд,</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1113" fill="#edf5ff">артефакт — на забег, талант — на будущие выезды.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1053" fill="#edf5ff">После выезда они пропадают. За волну дают очко</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1083" fill="#edf5ff">талантов. Открой дерево в гараже (T). Зелье</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1113" fill="#edf5ff">действует секунды, таланты остаются навсегда.</text>
 </g>
 <g id="section-6"><rect x="812" y="889" width="726" height="318" rx="14" fill="#24303a"/>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="842" y="943" fill="#73e8c0">06</text>

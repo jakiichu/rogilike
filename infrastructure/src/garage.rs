@@ -11,6 +11,19 @@ struct GarageSim {
 #[godot_api]
 impl GarageSim {
     #[func]
+    fn load_talents(&mut self, total: i32, mask: i32) -> bool {
+        self.game.restore_profile(total as u32, mask as u32)
+    }
+    #[func]
+    fn learn(&mut self, id: i32) -> bool {
+        self.game.learn(id)
+    }
+    #[func]
+    fn talents(&self) -> VarDictionary {
+        let p = self.game.profile();
+        vdict! {"total":p.total(),"mask":p.mask(),"free":p.free(),"max_hp":p.learned().max_hp()}
+    }
+    #[func]
     fn enter(&mut self, home: bool) {
         self.game.enter(home);
     }
@@ -43,6 +56,10 @@ impl GarageSim {
         };
         frame.set("potion_cd", seconds(&k.belt.cooldown));
         frame.set("buffs", seconds(&k.belt.active));
+        frame.set("points", self.game.profile().total());
+        frame.set("free", self.game.profile().free());
+        frame.set("max_hp", k.talents.max_hp());
+        frame.set("speed", k.talents.speed());
         frame.set("gun", k.weapon().gun as i32);
         frame.set("shield", k.shield as f32 / 60.);
         frame.set("unlocked", self.game.unlocked);
