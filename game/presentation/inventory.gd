@@ -8,17 +8,32 @@ const MINT := Color("71f1c7")
 const MUTED := Color("a6bace")
 const SKILL_TEXT := ["Круговой удар · 3 с","Землетрясение · 5 с","Мощный выстрел · 4 с","Разрывной болт · 6 с"]
 const DETAILS := ["Рывок · откат 0,65 с","Длинный рывок · откат 1,8 с","100 урона в радиусе 7 м · 3 с","210 урона в радиусе 4 м · 5 с","Щит на 2 с · откат 8 с","Лечение на 40 ОЗ · откат 8 с"]
-var cells: Array[Button] = []
-var badges: Array[Label] = []
-var go := Button.new()
-var close_button := Button.new()
-var subtitle: Label
-var footer: Label
+
+const NAMES := ["Подкрадули","Штаны","Торс","Милишка","Райфл","Головной убор"]
+const DIR := ["←","↑","→","↓"]
+const POTIONS := ["Живица","Ярость","Разгон","Энергетик"]
+const EFFECTS := ["Восстанавливает 35 ОЗ","+30% к урону автоатак","+50% к темпу автоатак","+40% к скорости бега"]
+const ART := ["boots","pants","chest","stick","gun","head","left","up","right","down","goblin"]
+const WEAPONS := ["52 урона   /   3,2 м   /   2,3 удара в сек.","110 + взрыв   /   3,6 м   /   0,92 удара в сек.","35 урона   /   15 м   /   6,7 выстрела в сек.","110 урона   /   15 м   /   1 выстрел в сек."]
+var slots: Array[Button] = []
+var choices: Array[Button] = []
+var icons := []
+var images := []
+var main := Control.new()
+var picker := Control.new()
+var close_button: Button
+var go: Button
+var back: Button
+var title: Label
+var summary: Label
+var artifacts: Label
 var previous_mouse := Input.MOUSE_MODE_VISIBLE
 var home := true
 var desktop := false
-var last_slot := 0
+var last_slot := 5
 var axis_held := false
+var garage
+var state := {}
 
 func box(fill: Color, edge: Color, width: int) -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
@@ -38,116 +53,198 @@ func label(parent: Control, pos: Vector2, text: String, font: int, tint: Color) 
     parent.add_child(node)
     return node
 
-func button(node: Button, rect: Rect2, text: String) -> void:
+func button(parent: Control, rect: Rect2, text := "") -> Button:
+    var node := Button.new()
     node.position = rect.position
     node.size = rect.size
     node.text = text
-    node.add_theme_font_size_override("font_size",17)
-    node.add_theme_stylebox_override("normal",box(Color("1d3043"),Color("33485b"),1))
-    node.add_theme_stylebox_override("hover",box(Color("30495d"),Color("a7d7e1"),1))
+    node.add_theme_stylebox_override("normal",box(Color("1d2226"),Color("829496"),1))
+    node.add_theme_stylebox_override("hover",box(Color("314547"),MINT,2))
     node.add_theme_stylebox_override("focus",box(Color.TRANSPARENT,Color("ffcc63"),3))
-    add_child(node)
+    parent.add_child(node)
+    return node
 
-func build(garage) -> void:
+func picture(parent: Control, id: int, rect: Rect2) -> TextureRect:
+    var icon := TextureRect.new()
+    icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    icon.mouse_filter = MOUSE_FILTER_IGNORE
+    icon.texture = images[id]
+    icon.position = rect.position
+    icon.size = rect.size
+    parent.add_child(icon)
+    return icon
+
+func build(scene) -> void:
+    garage = scene
     hide()
     size = Vector2(1280,720)
-    color = Color("050c16db")
+    color = Color("090e13ed")
+    for item in ART:
+        var img := Image.load_from_file("res://art/inventory/"+item+".png")
+        images.append(ImageTexture.create_from_image(img))
     var panel := Panel.new()
-    panel.position = Vector2(114,34)
-    panel.size = Vector2(1052,652)
-    panel.add_theme_stylebox_override("panel",box(Color("0e1b29"),Color("34465a"),1))
+    panel.position = Vector2(94,32)
+    panel.size = Vector2(1092,656)
+    panel.add_theme_stylebox_override("panel",box(Color("1e1e1e"),Color("687879"),1))
     add_child(panel)
-    label(self,Vector2(152,58),"ИНВЕНТАРЬ",30,Color.WHITE)
-    subtitle = label(self,Vector2(153,101),"",16,MUTED)
-    button(close_button,Rect2(978,64,150,44),"Закрыть   ×")
-    close_button.pressed.connect(func(): dismissed.emit())
-    for slot in 5:
-        var y := 145+slot*88
-        var accent := Color(garage.COLORS[slot])
-        var stripe := ColorRect.new()
-        stripe.position = Vector2(152,y+11)
-        stripe.size = Vector2(4,54)
-        stripe.color = accent
-        add_child(stripe)
-        label(self,Vector2(172,y+11),"0%d" % (slot+1),14,MUTED)
-        label(self,Vector2(172,y+34),garage.TITLES[slot],16,accent)
-        for variant in 2:
-            var id := slot*2+variant
-            var cell := Button.new()
-            button(cell,Rect2(344+variant*398,y,386,76),"")
-            cells.append(cell)
-            label(cell,Vector2(16,10),garage.ITEMS[slot][variant],19,Color.WHITE)
-            var details: String = DETAILS[id] if slot<3 else garage.INFO[slot][variant]+"   /   "+SKILL_TEXT[id-6]
-            label(cell,Vector2(16,42),details,15,MUTED)
-            var badge := label(cell,Vector2(248,14),"",13,MINT)
-            badge.size.x = 122
-            badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-            badges.append(badge)
-            cell.pressed.connect(choose.bind(id))
-    footer = label(self,Vector2(152,611),"",16,MUTED)
-    button(go,Rect2(836,598,292,56),"Начать выезд   →")
+    main.position = Vector2(94,32)
+    add_child(main)
+    picker.position = main.position
+    add_child(picker)
+    picture(main,10,Rect2(144,26,408,426))
+    var rects := [Rect2(32,400,88,88),Rect2(32,275,88,88),Rect2(32,150,88,88),Rect2(578,150,228,88),Rect2(578,26,228,88),Rect2(32,26,88,88),Rect2(582,358,85,58),Rect2(646,294,58,85),Rect2(684,358,85,58),Rect2(646,396,58,85)]
+    for i in 10:
+        var cell := button(main,rects[i])
+        slots.append(cell)
+        icons.append(picture(cell,i,Rect2(Vector2.ONE*4,cell.size-Vector2.ONE*8)))
+        if i>=6:
+            cell.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+        else:
+            label(main,cell.position+Vector2(0,91),NAMES[i],15,MUTED)
+        cell.pressed.connect(select_slot.bind(i))
+        cell.focus_entered.connect(describe.bind(i))
+        cell.mouse_entered.connect(describe.bind(i))
+    label(main,Vector2(581,266),"ЗЕЛЬЯ    /    1 – 4",15,MUTED)
+    label(main,Vector2(32,526),"АРТЕФАКТЫ ЗАБЕГА",15,MINT)
+    artifacts = label(main,Vector2(32,554),"",18,Color.WHITE)
+    artifacts.size = Vector2(774,72)
+    artifacts.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    artifacts.add_theme_stylebox_override("normal",box(Color("12181b"),Color("465958"),1))
+    label(main,Vector2(838,27),"ИНВЕНТАРЬ",27,MINT)
+    summary = label(main,Vector2(838,92),"",17,Color.WHITE)
+    summary.size.x = 226
+    summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    title = label(picker,Vector2(32,24),"",25,MINT)
+    back = button(picker,Rect2(32,564,230,54),"←   Назад")
+    back.pressed.connect(back_out)
+    close_button = button(self,Rect2(930,595,226,56),"Закрыть")
+    close_button.pressed.connect(back_out)
+    go = button(main,Rect2(836,485,226,56),"Начать выезд   →")
     go.add_theme_stylebox_override("normal",box(Color("166552"),MINT,1))
     go.pressed.connect(func(): depart.emit())
-func open(garage) -> void:
-    home = garage.home
-    desktop = garage.arena.controller.desktop
+    picker.hide()
+
+func current(slot: int) -> int:
+    if slot<5: return state.variants[slot]
+    if slot==5: return state.head
+    return state.belt[slot-6]
+
+func item(slot: int,id: int) -> String:
+    if slot==5: return ["Очки механика","Без очков"][id]
+    if slot>=6: return POTIONS[id]
+    return garage.ITEMS[slot][id]
+
+func detail(slot: int,id: int) -> String:
+    if slot<3: return DETAILS[slot*2+id]
+    if slot==5: return ["Пассивно добавляют один рикошет к автоатаке.","Без рикошетов"][id]
+    if slot>=6: return EFFECTS[id]+(" на 5 с" if id else "")+"   /   Откат 15 с"
+    var n := (slot-3)*2+id
+    return WEAPONS[n]+"\n"+SKILL_TEXT[n]
+
+func describe(slot: int) -> void:
+    if state.is_empty(): return
+    var id := current(slot)
+    var tag: String = NAMES[slot] if slot<6 else "Зелье   "+DIR[slot-6]
+    summary.text = tag.to_upper()+"\n\n"+item(slot,id)+"\n\n"+detail(slot,id)
+    if slot in [3,4] and state.gun==(slot-3)*2+id: summary.text += "\n\nВ руках"
+    if slot>=6 and state.potion_cd[id]>0: summary.text += "\n\nГотово через %.1f с" % state.potion_cd[id]
+    summary.text += "\n\n"+("Выбери слот для замены" if home else "Бой на паузе. Смена в гараже.")
+
+func open(scene) -> void:
+    home = scene.home
+    desktop = scene.arena.controller.desktop
     axis_held = false
     previous_mouse = Input.mouse_mode
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     show()
+    picker.hide()
+    main.show()
     go.visible = home
-    subtitle.text = "Выбери предмет в каждой строке. Изменения применяются сразу." if home else "Выезд на паузе. Сменить комплект можно в гараже."
-    footer.text = "Стрелки   /   Стик     Выбор       Enter   /   A     Надеть       Esc   /   B     Назад" if home else "Esc   /   B     Вернуться в бой"
-    if desktop: footer.text = "Стик    Выбор       A    Надеть       B    Назад" if home else "B    Вернуться в бой"
-    if garage.arena.controller.playstation:
-        footer.text = footer.text.replace("/   A","/   ×").replace("/   B","/   ○")
-    refresh(garage.frame)
-    if home: cells[last_slot*2+garage.frame.variants[last_slot]].grab_focus()
-    else: close_button.grab_focus()
+    refresh(scene.frame)
+    slots[last_slot].grab_focus()
+    describe(last_slot)
 
 func refresh(frame: Dictionary) -> void:
-    for i in cells.size():
-        var slot := i >> 1
-        var locked: bool = i==9 and not frame.unlocked
-        var worn: bool = frame.variants[slot]==i%2
-        var held: bool = i>=6 and frame.gun==i-6
-        var cell := cells[i]
-        cell.disabled = locked or not home
-        cell.add_theme_stylebox_override("normal",box(Color("123a38") if worn else Color("1d3043"),MINT if worn else Color("34485b"),1))
-        cell.add_theme_stylebox_override("disabled",cell.get_theme_stylebox("normal"))
-        badges[i].text = "В РУКАХ" if held else ("НАДЕТО" if worn else "")
-        if worn and slot>=3 and not held: badges[i].text = "В КОМПЛЕКТЕ"
-        if locked:
-            badges[i].text = "УБЕЙ 3 РОБОТОВ"
-            badges[i].add_theme_color_override("font_color",Color("ffbf72"))
-        else: badges[i].add_theme_color_override("font_color",MINT)
+    state = frame
+    for i in 10:
+        var id := current(i)
+        icons[i].texture = images[6+id if i>=6 else i]
+        icons[i].visible = i!=5 or id==0
+        if i<6:
+            slots[i].text = "Пусто" if i==5 and id else ""
+            icons[i].modulate = Color("ffc47a") if id else Color.WHITE
+            slots[i].tooltip_text = item(i,id)
+        else:
+            slots[i].tooltip_text = DIR[i-6]+"  "+POTIONS[id]
+    artifacts.text = "    Пока пусто   ·   Первый артефакт за 6 роботов" if not frame.artifacts else "    Зубчатка  × %d      +%d%% к урону автоатак" % [frame.artifacts,10*frame.artifacts]
+
+func select_slot(slot: int) -> void:
+    last_slot = slot
+    describe(slot)
+    if not home: return
+    main.hide()
+    picker.show()
+    title.text = "Выбор   /   "+(NAMES[slot] if slot<6 else "Зелье на "+DIR[slot-6])
+    for old in choices:
+        picker.remove_child(old)
+        old.queue_free()
+    choices.clear()
+    for id in (4 if slot>=6 else 2):
+        var cell := button(picker,Rect2(32,81+id*115,1028,103))
+        choices.append(cell)
+        picture(cell,6+id if slot>=6 else slot,Rect2(6,5,243,93)).visible = slot!=5 or id==0
+        label(cell,Vector2(270,9),item(slot,id),21,Color.WHITE)
+        label(cell,Vector2(270,41),detail(slot,id),16,MUTED)
+        var status := "В комплекте" if id==current(slot) else "Выбрать"
+        if slot>=6: status = "Сейчас   "+DIR[state.belt.find(id)]
+        if slot==4 and id==1 and not state.unlocked:
+            cell.disabled = true
+            status = "Убей 3 роботов"
+        label(cell,Vector2(850,35),status,17,Color("ffbc65") if cell.disabled else MINT)
+        cell.pressed.connect(choose.bind(id))
+    choices[current(slot)].grab_focus()
 
 func choose(id: int) -> void:
-    if cells[id].disabled: return
-    last_slot = id >> 1
-    equipped.emit(last_slot,id%2)
+    if choices[id].disabled: return
+    equipped.emit(last_slot,id)
+    back_out()
+
+func back_out() -> void:
+    if not picker.visible:
+        dismissed.emit()
+        return
+    picker.hide()
+    main.show()
+    slots[last_slot].grab_focus()
+    describe(last_slot)
 
 func close() -> void:
     hide()
     Input.mouse_mode = previous_mouse
 
 func move_focus(direction: Vector2i) -> void:
-    if not home: return
-    var focus := get_viewport().gui_get_focus_owner()
-    var i := cells.find(focus)
-    if i<0:
-        if focus==go and direction.y<0: cells[8].grab_focus()
-        elif focus==close_button and direction.y>0: cells[0].grab_focus()
-        elif focus==null: cells[0].grab_focus()
+    var source := get_viewport().gui_get_focus_owner()
+    if not source:
+        if picker.visible: back.grab_focus()
+        else: slots[last_slot].grab_focus()
         return
-    var row := (i >> 1)+direction.y
-    if row<0: close_button.grab_focus()
-    elif row>4: go.grab_focus()
-    else:
-        var target := row*2+clampi(i%2+direction.x,0,1)
-        if cells[target].disabled: target = row*2
-        cells[target].grab_focus()
-
+    var nodes := choices.duplicate() if picker.visible else slots.duplicate()
+    if picker.visible: nodes.append(back)
+    elif home: nodes.append(go)
+    nodes.append(close_button)
+    var score := INF
+    var best: Button
+    for node in nodes:
+        if node.disabled: continue
+        var delta: Vector2 = node.get_global_rect().get_center()-source.get_global_rect().get_center()
+        var along := delta.dot(Vector2(direction))
+        if along<1: continue
+        var cost := along+absf(delta.cross(Vector2(direction)))*2
+        if cost<score:
+            best = node
+            score = cost
+    if best: best.grab_focus()
 func command(event: InputEvent) -> bool:
     if event is InputEventJoypadMotion and event.axis in [JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y]:
         if absf(event.axis_value)<0.3: axis_held = false
@@ -157,7 +254,7 @@ func command(event: InputEvent) -> bool:
         return true
     if not event.is_pressed(): return false
     if desktop and event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_MIDDLE:
-        dismissed.emit()
+        back_out()
         return true
     var key := -1
     if event is InputEventKey:
@@ -174,7 +271,7 @@ func command(event: InputEvent) -> bool:
         KEY_UP,KEY_W: move_focus(Vector2i.UP)
         KEY_DOWN,KEY_S: move_focus(Vector2i.DOWN)
         KEY_I,KEY_ESCAPE:
-            if not event.is_echo(): dismissed.emit()
+            if not event.is_echo(): back_out()
         KEY_ENTER,KEY_KP_ENTER,KEY_SPACE:
             var focus := get_viewport().gui_get_focus_owner() as Button
             if focus and not focus.disabled and not event.is_echo(): focus.pressed.emit()

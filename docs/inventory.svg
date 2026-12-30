@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1600" viewBox="0 0 1600 1600">
+<rect width="1600" height="1600" fill="#171c21"/>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="66" y="72" fill="#73e8c0">GOBLIN OVERDRIVE    /    ГАРАЖ</text>
+<text font-family="Inter, sans-serif" font-size="62" font-weight="700" x="62" y="148" fill="white">Инвентарь гоблина</text>
+<g id="section-1"><rect x="62" y="205" width="726" height="318" rx="14" fill="#24303a"/>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="92" y="259" fill="#73e8c0">01</text>
+<text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="150" y="260" fill="#ffca73">Перед выездом</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="309" fill="#edf5ff">Гоблин собирает комплект в гараже. Слева четыре</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="339" fill="#edf5ff">вещи, справа две оружки. В центре сам гоблин.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="369" fill="#edf5ff">Выбираешь слот, сравниваешь варианты и сразу</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="399" fill="#edf5ff">надеваешь вещь. В бою комплект фиксируется.</text>
+</g>
+<g id="section-2"><rect x="812" y="205" width="726" height="318" rx="14" fill="#24303a"/>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="842" y="259" fill="#73e8c0">02</text>
+<text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="900" y="260" fill="#ffca73">Милишка и райфл</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="309" fill="#edf5ff">Оружие само бьёт ближайшую цель. Палка выручает в</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="339" fill="#edf5ff">толпе, автомат держит дистанцию. У каждого оружия</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="369" fill="#edf5ff">свой навык и свой откат. Например, закрутился с</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="399" fill="#edf5ff">палкой, переключился на автомат и зарядил мощный</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="429" fill="#edf5ff">выстрел. Пока стреляешь, круговой удар</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="459" fill="#edf5ff">восстанавливается.</text>
+</g>
+<g id="section-3"><rect x="62" y="547" width="726" height="318" rx="14" fill="#24303a"/>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="92" y="601" fill="#73e8c0">03</text>
+<text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="150" y="602" fill="#ffca73">Четыре вещи</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="651" fill="#edf5ff">Очки дают пассивный рикошет без отдельной кнопки.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="681" fill="#edf5ff">На торсе можно выбрать щит или аптечку. Штаны</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="711" fill="#edf5ff">отвечают за удар по площади, подкрадули — за</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="741" fill="#edf5ff">рывок. Идея на потом — штаны-парашют для</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="771" fill="#edf5ff">планирования вместо активки.</text>
+</g>
+<g id="section-4"><rect x="812" y="547" width="726" height="318" rx="14" fill="#24303a"/>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="842" y="601" fill="#73e8c0">04</text>
+<text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="900" y="602" fill="#ffca73">Зелья на крестовине</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="651" fill="#edf5ff">Выбери направление и поставь зелье. Если оно уже</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="681" fill="#edf5ff">висит на другой кнопке, зелья меняются местами. В</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="711" fill="#edf5ff">бою нажми направление, чтобы выпить. У каждого</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="741" fill="#edf5ff">зелья свой откат, запас не кончается. Для первого</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="771" fill="#edf5ff">теста — лечение, сила, скорострельность и скорость</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="801" fill="#edf5ff">бега.</text>
+</g>
+<g id="section-5"><rect x="62" y="889" width="726" height="318" rx="14" fill="#24303a"/>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="92" y="943" fill="#73e8c0">05</text>
+<text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="150" y="944" fill="#ffca73">Артефакты и таланты</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="993" fill="#edf5ff">За каждые 6 роботов гоблин получает Зубчатку. Одна</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1023" fill="#edf5ff">даёт +10% к базовому урону автоатак, две — +20%.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1053" fill="#edf5ff">После выезда они пропадают. Древо талантов пока в</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1083" fill="#edf5ff">планах. Зелье усиливает на несколько секунд,</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1113" fill="#edf5ff">артефакт — на забег, талант — на будущие выезды.</text>
+</g>
+<g id="section-6"><rect x="812" y="889" width="726" height="318" rx="14" fill="#24303a"/>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="842" y="943" fill="#73e8c0">06</text>
+<text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="900" y="944" fill="#ffca73">Контрабандный чертёж</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="993" fill="#edf5ff">Идея для редкой награды. Выбираешь одну из трёх</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1023" fill="#edf5ff">переделок текущего оружия. Например, палка</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1053" fill="#edf5ff">возвращается бумерангом, автомат стреляет веером.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1083" fill="#edf5ff">Чертёж меняет способ атаки. Прямые постоянные</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1113" fill="#edf5ff">прибавки к урону оставляем артефактам и талантам.</text>
+</g>
+<g id="section-7"><rect x="62" y="1231" width="726" height="318" rx="14" fill="#24303a"/>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="92" y="1285" fill="#73e8c0">07</text>
+<text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="150" y="1286" fill="#ffca73">Как собрать милишника</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1335" fill="#edf5ff">Возьми кувалду, барьер и короткий рывок. На</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1365" fill="#edf5ff">удобное направление поставь Живицу. Под щитом</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1395" fill="#edf5ff">ворвись в толпу, нажми Землетрясение и выйди</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1425" fill="#edf5ff">рывком. Подлечись на отходе. Пока кувалда на</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1455" fill="#edf5ff">откате, переключись на автомат.</text>
+</g>
+<g id="section-8"><rect x="812" y="1231" width="726" height="318" rx="14" fill="#24303a"/>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="842" y="1285" fill="#73e8c0">08</text>
+<text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="900" y="1286" fill="#ffca73">Что ещё проверить</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1335" fill="#edf5ff">Тестовые идеи — зелье опыта, вампиризм и штаны-</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1365" fill="#edf5ff">парашют. Важно проверить, можно ли выпить зелье в</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1395" fill="#edf5ff">движении, легко ли отличить временный баф от</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1425" fill="#edf5ff">артефакта и понятно ли, что меняет чертёж до</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1455" fill="#edf5ff">выбора.</text>
+</g>
+</svg>

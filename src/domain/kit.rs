@@ -27,11 +27,58 @@ impl Skill {
     }
 }
 
+// Potion ids: healing, power, haste, sprint. Timers follow the bottle on swap.
+#[derive(Clone, Copy)]
+pub struct Belt {
+    pub slots: [u8; 4],
+    pub cooldown: [u32; 4],
+    pub active: [u32; 4],
+}
+impl Default for Belt {
+    fn default() -> Self {
+        Self {
+            slots: [0, 1, 2, 3],
+            cooldown: [0; 4],
+            active: [0; 4],
+        }
+    }
+}
+impl Belt {
+    pub fn assign(&mut self, slot: usize, id: u8) -> bool {
+        let Some(old) = self.slots.iter().position(|&i| i == id) else {
+            return false;
+        };
+        if slot >= 4 {
+            return false;
+        }
+        self.slots.swap(old, slot);
+        true
+    }
+    pub fn drink(&mut self, slot: usize, hp: &mut i32, max: i32) {
+        let Some(&id) = self.slots.get(slot) else {
+            return;
+        };
+        let i = id as usize;
+        if self.cooldown[i] > 0 || (i == 0 && *hp >= max) {
+            return;
+        }
+        if i == 0 {
+            *hp = (*hp + 35).min(max);
+        } else {
+            self.active[i] = 300;
+        }
+        self.cooldown[i] = 900;
+    }
+}
+
 #[derive(Default)]
 pub struct Kit {
     pub variants: [bool; 5],
     pub remaining: [u32; 5],
     pub ranged: bool,
+    pub bare_head: bool,
+    pub belt: Belt,
+    pub artifacts: u32,
     pub shield: u32,
     pub attack_delay: [u32; 2],
     pub charge: u32,
@@ -54,6 +101,15 @@ impl Kit {
         if gun == Gun::Ratchet {
             weapon.burst = 1;
             weapon.period = 9;
+        }
+        if !self.bare_head {
+            weapon.bounces += 1;
+        }
+        weapon.damage = weapon.damage
+            * (100 + 10 * self.artifacts as i32 + if self.belt.active[1] > 0 { 30 } else { 0 })
+            / 100;
+        if self.belt.active[2] > 0 {
+            weapon.period = weapon.period * 2 / 3;
         }
         weapon
     }
@@ -78,7 +134,13 @@ impl Kit {
         }
     }
     pub fn tick(&mut self) {
-        for t in self.remaining.iter_mut().chain(&mut self.attack_delay) {
+        for t in self
+            .remaining
+            .iter_mut()
+            .chain(&mut self.attack_delay)
+            .chain(&mut self.belt.cooldown)
+            .chain(&mut self.belt.active)
+        {
             *t = t.saturating_sub(1);
         }
         self.shield = self.shield.saturating_sub(1);
@@ -89,5 +151,43 @@ impl Kit {
         }
         self.remaining[slot] = duration;
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn potions_keep_their_timers_when_reassigned() {
+        let mut kit = Kit::default();
+        let mut hp = 50;
+        assert!(!kit.belt.assign(4, 0));
+        assert!(!kit.belt.assign(1, 4));
+        kit.belt.drink(0, &mut hp, 100);
+        assert!(kit.belt.assign(3, 0));
+        kit.belt.drink(3, &mut hp, 100);
+        assert_eq!(hp, 85);
+        assert_eq!(kit.belt.slots, [3, 1, 2, 0]);
+        for _ in 0..900 {
+            kit.tick();
+        }
+        kit.belt.drink(3, &mut hp, 100);
+        assert_eq!(hp, 100);
+    }
+    #[test]
+    fn passive_bonuses_and_temporary_buffs() {
+        let mut kit = Kit::default();
+        assert_eq!(kit.weapon().bounces, 1);
+        kit.bare_head = true;
+        kit.artifacts = 2;
+        assert_eq!((kit.weapon().damage, kit.weapon().bounces), (62, 0));
+        let mut hp = 100;
+        kit.belt.drink(1, &mut hp, 100);
+        kit.belt.drink(2, &mut hp, 100);
+        assert_eq!((kit.weapon().damage, kit.weapon().period), (78, 17));
+        for _ in 0..300 {
+            kit.tick();
+        }
+        assert_eq!((kit.weapon().damage, kit.weapon().period), (62, 26));
     }
 }

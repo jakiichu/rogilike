@@ -15,12 +15,12 @@ impl GarageSim {
         self.game.enter(home);
     }
     #[func]
-    fn equip(&mut self, slot: i32, alternate: bool) -> bool {
-        self.game.equip(slot as usize, alternate)
+    fn equip(&mut self, slot: i32, variant: u8) -> bool {
+        self.game.configure(slot as usize, variant)
     }
     #[func]
     fn step(&mut self, pos: Vector3, dash: bool, buttons: i32) -> VarDictionary {
-        self.game.advance(input(pos, dash, 0., 0), buttons as u8);
+        self.game.advance(input(pos, dash, 0., 0), buttons as u16);
         let k = self.game.kit();
         let mut frame = snapshot(self.game.view());
         let timers: PackedFloat32Array = k.remaining.iter().map(|n| *n as f32 / 60.).collect();
@@ -33,6 +33,16 @@ impl GarageSim {
         );
         frame.set("cast", k.cast.is_some());
         frame.set("target", Vector3::new(k.target.0, 0.8, k.target.1));
+        frame.set("head", i32::from(k.bare_head));
+        frame.set("belt", PackedByteArray::from(k.belt.slots.as_slice()));
+        frame.set("artifacts", k.artifacts);
+        let seconds = |v: &[u32]| {
+            v.iter()
+                .map(|t| *t as f32 / 60.)
+                .collect::<PackedFloat32Array>()
+        };
+        frame.set("potion_cd", seconds(&k.belt.cooldown));
+        frame.set("buffs", seconds(&k.belt.active));
         frame.set("gun", k.weapon().gun as i32);
         frame.set("shield", k.shield as f32 / 60.);
         frame.set("unlocked", self.game.unlocked);

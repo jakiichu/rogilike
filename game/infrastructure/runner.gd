@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const SPEED := 10.0
+var run_speed := SPEED
 const DASH_SPEED := 30.0
 const DASH_TIME := 0.16
 const COOLDOWN := 0.65
@@ -64,6 +65,7 @@ func _ready() -> void:
     add_child(shape)
 
 func restart() -> void:
+    run_speed = SPEED
     dash_period = COOLDOWN
     contacts_valid = false
     set_slide(false)
@@ -183,7 +185,7 @@ func simulate(dt: float, wish: Vector3, slide_held := false, jump_held := false,
         else:
             set_slide(false)
             if grounded and not jump_now and not chaining:
-                flat = flat.move_toward(wish*SPEED,85*dt)
+                flat = flat.move_toward(wish*run_speed,85*dt)
             elif not grounded and flat.length() >= SLIDE_MIN and absf(lateral) > 0.3 and lateral*turn < 0 and flat.normalized().dot(wish) > -0.5:
                 # Right input corresponds to negative yaw. Integrate the actual
                 # angle turned, capped per physics tick to reject mouse flicks.
@@ -192,9 +194,9 @@ func simulate(dt: float, wish: Vector3, slide_held := false, jump_held := false,
                 flat = flat.rotated(Vector3.UP,arc).normalized()*minf(MAX_SPEED,flat.length()+gain)
                 strafing = true
             elif flat.dot(wish) < 0:
-                flat = flat.move_toward(wish*SPEED,30*dt)
-            elif flat.length() < SPEED and not wish.is_zero_approx():
-                flat = flat.move_toward(wish*SPEED,21*dt)
+                flat = flat.move_toward(wish*run_speed,30*dt)
+            elif flat.length() < run_speed and not wish.is_zero_approx():
+                flat = flat.move_toward(wish*run_speed,21*dt)
             else:
                 flat = steer(flat,wish,3.8,dt)
         velocity.y = maxf(-38, velocity.y - GRAVITY * dt)

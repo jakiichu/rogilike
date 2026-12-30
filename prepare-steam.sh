@@ -7,7 +7,7 @@ if [[ ! -x "$engine" ]]; then engine=$(command -v "${GODOT:-godot}"); fi
 dest="${1:-$HOME/.var/app/com.valvesoftware.Steam/data/GoblinOverdrive}"
 cargo build --manifest-path infrastructure/Cargo.toml --release --locked
 mkdir -p "$dest/game/.godot" "$dest/game/bin"
-cp -R game/{presentation,infrastructure,arena.tscn,project.godot,battle.gdextension} "$dest/game/"
+cp -R game/{presentation,infrastructure,art,garage.tscn,arena.tscn,project.godot,battle.gdextension} "$dest/game/"
 printf '%s\n' 'res://battle.gdextension' > "$dest/game/.godot/extension_list.cfg"
 install -m 755 infrastructure/target/release/libgoblin_bridge.so "$dest/game/bin/libgoblin_bridge.so"
 install -m 755 "$engine" "$dest/godot"

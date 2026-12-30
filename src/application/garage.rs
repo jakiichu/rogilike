@@ -31,6 +31,11 @@ impl Garage {
         let kit = Kit {
             variants: old.variants,
             ranged: old.ranged,
+            bare_head: old.bare_head,
+            belt: crate::domain::kit::Belt {
+                slots: old.belt.slots,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut encounter = if home {
@@ -63,7 +68,22 @@ impl Garage {
         p.equip(w);
         true
     }
-    pub fn advance(&mut self, mut input: CombatInput, buttons: u8) {
+    pub fn configure(&mut self, slot: usize, id: u8) -> bool {
+        if !self.home {
+            return false;
+        }
+        let kit = self.combat.0.players[0].kit.as_mut().unwrap();
+        match slot {
+            0..=4 if id < 2 => self.equip(slot, id == 1),
+            5 if id < 2 => {
+                kit.bare_head = id == 1;
+                true
+            }
+            6..=9 => kit.belt.assign(slot - 6, id),
+            _ => false,
+        }
+    }
+    pub fn advance(&mut self, mut input: CombatInput, buttons: u16) {
         self.dash = 0.;
         self.pulse = 0.;
         let p = &mut self.combat.0.players[0];
@@ -72,6 +92,11 @@ impl Garage {
         }
         let k = p.kit.as_mut().unwrap();
         k.tick();
+        for i in 0..4 {
+            if buttons & (64 << i) != 0 {
+                k.belt.drink(i, &mut p.hp, p.upgrades.max_hp());
+            }
+        }
         if buttons & 16 != 0 {
             k.ranged = !k.ranged;
             k.charge = 0;
@@ -103,6 +128,8 @@ impl Garage {
         } else {
             self.combat.advance(input);
             self.unlocked |= self.combat.0.kills >= 3;
+            self.combat.0.players[0].kit.as_mut().unwrap().artifacts =
+                (self.combat.0.kills / 6) as u32;
         }
     }
     pub fn view(&self) -> CombatView<'_> {

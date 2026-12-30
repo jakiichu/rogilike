@@ -243,7 +243,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
     press.scale = Vector3(3,1,3)
     flash.color = Color(1,0.08,0.03,0.34 if state.hp<previous_hp else maxf(0,flash.color.a-0.025))
     hero.dash_period = state.perks.cooldown
-    levels.render(state)
+    if not state.has("timers"): levels.render(state)
     if state.perks.has("slots") and not levels.site and state.hp>0:
         var inventory: PackedByteArray = state.perks.slots
         var carrying := inventory.slice(6,9).count(0)<3

@@ -79,8 +79,11 @@ func build(scene) -> void:
     arena.place(self,arena.model(shell))
     sign_at(Vector3(0,3,-6),"МАНЕКЕН",Color.WHITE)
     arena.add_child(overlay)
+    inventory.theme = arena.ui_theme
+    prompt.theme = arena.ui_theme
     for i in 5:
         var card := Label.new()
+        card.theme = arena.ui_theme
         card.position = Vector2(70+i*230,618)
         card.size = Vector2(220,84)
         card.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -174,9 +177,15 @@ func at_gate() -> bool:
     return home and arena.hero.position.distance_to(GATE)<2.35
 
 func equip(slot: int, variant: int) -> void:
-    if sim.equip(slot,variant==1):
-        frame.variants[slot] = variant
-        if slot>=3:
+    if sim.equip(slot,variant):
+        if slot<5: frame.variants[slot] = variant
+        elif slot==5: frame.head = variant
+        else:
+            var belt: PackedByteArray = frame.belt
+            belt[belt.find(variant)] = belt[slot-6]
+            belt[slot-6] = variant
+            frame.belt = belt
+        if slot in [3,4]:
             frame.gun = (slot-3)*2+variant
             frame.charge = 0
             if arena.fight.swing: arena.fight.swing.kill()
@@ -210,6 +219,12 @@ func command(event: InputEvent) -> bool:
     elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
         Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
         return true
+    var direction := [KEY_1,KEY_2,KEY_3,KEY_4].find(key)
+    if event is InputEventJoypadButton:
+        direction = [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_RIGHT,JOY_BUTTON_DPAD_DOWN].find(event.button_index)
+    if direction>=0:
+        buttons |= 64<<direction
+        return true
     match key:
         KEY_SHIFT: buttons |= 1
         KEY_Q: buttons |= 2
@@ -233,6 +248,7 @@ func tick() -> void:
     var previous: int = frame.get("gun",-1)
     frame = sim.step(hero.position,hero.dashed_this_tick,buttons)
     buttons = 0
+    hero.run_speed = hero.SPEED*(1.4 if frame.buffs[3]>0 else 1.0)
     if frame.dash_time>0:
         hero.dash_left = frame.dash_time
         hero.velocity.y = 0
@@ -266,7 +282,6 @@ func tick() -> void:
         else:
             fight.trace(hero.position+Vector3.UP,frame.target,0.0 if frame.gun==2 else 5.0)
             fight.splash(frame.target,0.8)
-    fight.levels.hide()
     if home: fight.banner.text = ""
     if fight.finished: fight.banner.text = ("Цех зачищен!" if frame.complete else "Гоблин погиб") + "   •   R / Back   В гараж"
     render()
@@ -295,13 +310,22 @@ func render() -> void:
         cards[i].self_modulate = Color("83ffdc") if i==current else Color.WHITE
     var menu := "Options" if pad.playstation else "Start"
     if pad.desktop: menu = "X" if home else "Л. пад"
-    prompt.text = ""
+    var hint := ""
     if home:
-        prompt.text = "I / "+menu+"   Инвентарь     •     Tab / "+swap+"   Сменить оружие"
+        hint = "I / "+menu+"   Инвентарь     •     Tab / "+swap+"   Сменить оружие"
         if at_gate():
             var gate := "E" if pad.enabled else ("E / □" if pad.playstation else "E / X")
-            prompt.text = gate+"   Начать выезд     •     I / "+menu+"   Инвентарь"
-    elif not arena.fight.finished: prompt.text = "I / "+menu+"   Инвентарь"
-    arena.hud.text = ("ГАРАЖ   /   01     •     0   Полигон" if home else "ЦЕХ    •    %d / 32    •    R / Back   В гараж" % frame.kills)
-    arena.hud.text += "\nАвтоатака     C / "+skill+"   Навык оружия"
-    arena.hud.text += "\nОЗ %d    •    %s" % [frame.hp,"Заклёпочник открыт" if frame.unlocked else "До открытия Заклёпочника   %d / 3" % mini(3,frame.kills)]
+            hint = gate+"   Начать выезд     •     I / "+menu+"   Инвентарь"
+    elif not arena.fight.finished: hint = "I / "+menu+"   Инвентарь"
+    prompt.text = hint
+    var info := ("ГАРАЖ   /   01     •     0   Полигон" if home else "ЦЕХ    •    %d / 32    •    R / Back   В гараж" % frame.kills)
+    info += "\nАвтоатака     C / "+skill+"   Навык оружия"
+    info += "\nОЗ %d    •    %s" % [frame.hp,"Заклёпочник открыт" if frame.unlocked else "До открытия Заклёпочника   %d / 3" % mini(3,frame.kills)]
+    var belt_line := ""
+    for i in 4:
+        var id: int = frame.belt[i]
+        var status := "✓"
+        if frame.buffs[id]>0: status = "+%d" % ceili(frame.buffs[id])
+        elif frame.potion_cd[id]>0: status = str(ceili(frame.potion_cd[id]))
+        belt_line += "%s%d %s %s   " % [inventory.DIR[i],i+1,inventory.POTIONS[id],status]
+    arena.hud.text = info+"\n"+belt_line

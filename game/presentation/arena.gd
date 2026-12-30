@@ -28,6 +28,7 @@ var upgraded := false
 var fight := preload("res://presentation/encounter.gd").new()
 var cam := preload("res://presentation/chase_camera.gd").new()
 var hud := Label.new()
+var ui_theme := Theme.new()
 var route_hud := Label.new()
 var last_yaw := 0.0
 var preset := 1
@@ -208,6 +209,15 @@ func show_impact(radius: float, damage: int) -> void:
     pulse.tween_callback(wave.hide)
 
 func _ready() -> void:
+    # Resolve HUD symbols once instead of looking up system fonts for each text change.
+    var symbols := SystemFont.new()
+    symbols.font_names = PackedStringArray(["DejaVu Sans","Segoe UI Symbol","Apple Symbols"])
+    var font := FontVariation.new()
+    font.base_font = ThemeDB.fallback_font
+    font.fallbacks = [symbols]
+    ui_theme.default_font = font
+    for control in [hud,route_hud,fight.levels,fight.banner]:
+        control.theme = ui_theme
     run.initialize(randi())
     workshop.run = run
     fight.sim = Skirmish.new()
