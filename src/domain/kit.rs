@@ -98,6 +98,10 @@ impl Kit {
         if !self.bare_head {
             weapon.bounces += 1;
         }
+        if self.artifacts.impact() > 0 {
+            weapon.blast += self.artifacts.impact();
+            weapon.radius = weapon.radius.max(super::artifacts::RADIUS);
+        }
         weapon.damage = weapon.damage
             * (100
                 + self.talents.damage_percent(weapon.melee())

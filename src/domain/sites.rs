@@ -1,4 +1,5 @@
 //! Run economy. Coordinates are on walkable decks, away from bridge entrances.
+use super::artifacts::{Artifacts, Rarity};
 use super::{Rng, district::District};
 pub const COINS_PER_KILL: u32 = 5;
 pub const USE: u16 = 8;
@@ -22,6 +23,34 @@ impl Kind {
             Self::Chest => 1,
             Self::Armored => 2,
             Self::Siren(n) => n,
+        }
+    }
+    pub fn weights(self) -> [u8; 4] {
+        match self {
+            Self::Chest => [65, 25, 9, 1],
+            Self::Armored => [30, 40, 25, 5],
+            Self::Siren(1) => [40, 35, 22, 3],
+            Self::Siren(2) => [20, 35, 36, 9],
+            Self::Siren(_) => [10, 25, 50, 15],
+        }
+    }
+    pub fn minimum(self) -> Rarity {
+        match self {
+            Self::Siren(2) => Rarity::Rare,
+            Self::Siren(3) => Rarity::Legendary,
+            _ => Rarity::Common,
+        }
+    }
+    pub fn grant(self, artifacts: &mut Artifacts) {
+        for i in 0..self.reward() {
+            artifacts.award(
+                self.weights(),
+                if i == 0 {
+                    self.minimum()
+                } else {
+                    Rarity::Common
+                },
+            );
         }
     }
     pub fn squad_size(self) -> usize {
@@ -135,6 +164,31 @@ impl Sites {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn siren_guarantees_and_counts() {
+        use crate::domain::artifacts::TIERS;
+        for kind in [
+            Kind::Chest,
+            Kind::Armored,
+            Kind::Siren(1),
+            Kind::Siren(2),
+            Kind::Siren(3),
+        ] {
+            assert_eq!(kind.weights().iter().sum::<u8>(), 100);
+            for seed in 0..256 {
+                let mut loot = Artifacts::seeded(seed);
+                kind.grant(&mut loot);
+                assert_eq!(loot.stacks.iter().sum::<u8>(), kind.reward());
+                assert!(
+                    TIERS
+                        .iter()
+                        .zip(loot.stacks)
+                        .any(|(&tier, n)| n > 0 && tier >= kind.minimum())
+                );
+            }
+        }
+    }
+
     #[test]
     fn seeded_and_spaced() {
         for seed in 0..100 {

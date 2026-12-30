@@ -87,11 +87,14 @@ func refresh(frame: Dictionary) -> void:
 
 func hint(frame: Dictionary, key: String) -> String:
     var site: Dictionary = sites[frame.nearby]
+    var odds := "   •   Редкий или лучше %.0f%% за предмет" % frame.rare_chance
+    if frame.rare_chance==100: odds = "   •   Минимум один редкий или лучше"
+    if frame.legendary_only: odds = "   •   Минимум один легендарный"
     if site.stars:
-        return key+"   Сирена "+"★".repeat(site.stars)+"   •   Врагов %d   •   Артефакты ×%d" % [site.enemies,site.reward]
+        return key+"   Сирена "+"★".repeat(site.stars)+"   •   Врагов %d   •   Артефакты ×%d" % [site.enemies,site.reward]+odds
     var title := "Ржавый ящик" if site.reward==1 else "Бронесундук"
-    if frame.coins<site.price: return title+"   •   Не хватает %d мон." % (site.price-frame.coins)
-    return key+"   "+title+"   •   %d мон.   •   Артефакты ×%d" % [site.price,site.reward]
+    if frame.coins<site.price: return title+"   •   Не хватает %d мон." % (site.price-frame.coins)+odds
+    return key+"   "+title+"   •   %d мон.   •   Артефакты ×%d" % [site.price,site.reward]+odds
 
 func draw_map(radar: Control, factor: float) -> void:
     for i in sites.size():

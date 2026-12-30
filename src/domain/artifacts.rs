@@ -7,12 +7,28 @@ pub const CLOCK: usize = 2;
 pub const POWDER: usize = 3;
 pub const TURBINE: usize = 4;
 pub const LENS: usize = 5;
+pub const PLATE: usize = 6;
+pub const REACTOR: usize = 7;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[repr(u8)]
+pub enum Rarity {
+    Common,
+    Uncommon,
+    Rare,
+    Legendary,
+}
+
+use Rarity::*;
+pub const TIERS: [Rarity; 8] = [
+    Common, Uncommon, Uncommon, Rare, Common, Rare, Common, Legendary,
+];
 pub const RADIUS: f32 = 4.;
 const CAP: u8 = 3;
 
 #[derive(Default)]
 pub struct Artifacts {
-    pub stacks: [u8; 6],
+    pub stacks: [u8; TIERS.len()],
     drops: Rng,
     hits: Rng,
 }
@@ -22,18 +38,55 @@ impl Artifacts {
         Self {
             drops: Rng(seed),
             hits: Rng(seed ^ 0x7eab_44cd),
-            stacks: [0; 6],
+            stacks: [0; TIERS.len()],
         }
     }
 
-    pub fn award(&mut self, count: u8) {
-        for _ in 0..count {
-            let open = self.stacks.iter().filter(|&&n| n < CAP).count();
-            let index = (self.drops.sample() * open as f32) as usize;
-            if let Some(stack) = self.stacks.iter_mut().filter(|n| **n < CAP).nth(index) {
-                *stack += 1;
+    pub fn pool(&self, weights: [u8; 4], minimum: Rarity) -> [u8; 4] {
+        let mut available = [0; 4];
+        for (rarity, n) in TIERS.iter().zip(self.stacks) {
+            if n < CAP {
+                available[*rarity as usize] += 1;
             }
         }
+        // If a guarantee is exhausted, give the highest tier still available.
+        let Some(highest) = available.iter().rposition(|&n| n > 0) else {
+            return [0; 4];
+        };
+        let floor = highest.min(minimum as usize);
+        let mut pool = weights;
+        for (tier, weight) in pool.iter_mut().enumerate() {
+            if tier < floor || available[tier] == 0 {
+                *weight = 0;
+            }
+        }
+        pool
+    }
+
+    pub(super) fn award(&mut self, weights: [u8; 4], minimum: Rarity) {
+        let pool = self.pool(weights, minimum);
+        let total: u16 = pool.iter().copied().map(u16::from).sum();
+        let mut roll = self.drops.sample() * total as f32;
+        for (tier, weight) in pool.into_iter().enumerate() {
+            roll -= f32::from(weight);
+            if roll < 0. {
+                let mut candidates = TIERS
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, r)| **r as usize == tier && self.stacks[*i] < CAP);
+                let pick = (self.drops.sample() * candidates.clone().count() as f32) as usize;
+                let (id, _) = candidates.nth(pick).unwrap();
+                self.stacks[id] += 1;
+                return;
+            }
+        }
+    }
+
+    pub fn armor(&self) -> i32 {
+        2 * i32::from(self.stacks[PLATE])
+    }
+    pub fn impact(&self) -> i32 {
+        25 * i32::from(self.stacks[REACTOR])
     }
 
     pub fn speed(&self) -> f32 {
@@ -66,12 +119,31 @@ mod tests {
     #[test]
     fn multiple_rewards_and_caps() {
         let mut a = Artifacts::seeded(15);
-        a.award(0);
-        assert_eq!(a.stacks, [0; 6]);
-        a.award(3);
-        assert_eq!(a.stacks.iter().sum::<u8>(), 3);
-        a.award(20);
-        assert_eq!(a.stacks, [CAP; 6]);
+        let weights = [65, 25, 9, 1];
+        for _ in 0..3 {
+            a.award(weights, Legendary);
+        }
+        assert_eq!(a.stacks[REACTOR], CAP);
+        a.award(weights, Legendary);
+        assert_eq!(a.stacks[POWDER] + a.stacks[LENS], 1);
+        for _ in 0..30 {
+            a.award(weights, Rare);
+        }
+        assert_eq!(a.stacks, [CAP; TIERS.len()]);
+    }
+    #[test]
+    fn tier_odds_are_independent_of_catalog_size() {
+        let mut a = Artifacts::seeded(15);
+        let mut counts = [0i32; 4];
+        for _ in 0..10000 {
+            a.stacks.fill(0);
+            a.award([65, 25, 9, 1], Common);
+            let id = a.stacks.iter().position(|&n| n == 1).unwrap();
+            counts[TIERS[id] as usize] += 1;
+        }
+        for (count, expected) in counts.into_iter().zip([6500, 2500, 900, 100]) {
+            assert!((count - expected).abs() < 150);
+        }
     }
     #[test]
     fn crit_rolls_do_not_change_drop_order() {
@@ -81,15 +153,15 @@ mod tests {
         b.stacks[LENS] = 1;
         for _ in 1..=12 {
             a.critical();
-            a.award(1);
-            b.award(1);
+            a.award([65, 25, 9, 1], Common);
+            b.award([65, 25, 9, 1], Common);
             assert_eq!(a.stacks, b.stacks);
         }
     }
     #[test]
     fn stacks_and_no_resurrection() {
         let mut a = Artifacts::seeded(5);
-        a.stacks = [2; 6];
+        a.stacks = [2; TIERS.len()];
         let mut hp = 90;
         let mut timers = [20, 80, 0, 100];
         a.on_kills(2, &mut hp, 100, &mut timers);

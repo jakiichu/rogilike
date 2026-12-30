@@ -47,10 +47,9 @@ impl Player {
         {
             return false;
         }
-        let armor = self
-            .kit
-            .as_ref()
-            .map_or(0, |k| k.talents.bonus(super::talents::ARMOR, 5));
+        let armor = self.kit.as_ref().map_or(0, |k| {
+            k.talents.bonus(super::talents::ARMOR, 5) + k.artifacts.armor()
+        });
         self.hp = (self.hp - (damage - armor).max(0)).max(0);
         self.immunity = 45;
         true

@@ -155,12 +155,7 @@ impl Garage {
                 if let Kind::Siren(level) = kind {
                     self.combat.0.summon(id, level, self.sites.list[id].at);
                 } else {
-                    self.combat.0.players[0]
-                        .kit
-                        .as_mut()
-                        .unwrap()
-                        .artifacts
-                        .award(kind.reward());
+                    kind.grant(&mut self.combat.0.players[0].kit.as_mut().unwrap().artifacts);
                 }
             }
         }
@@ -229,7 +224,7 @@ impl Garage {
                     {
                         site.state = State::Done;
                         if player.hp > 0 {
-                            kit.artifacts.award(site.kind.reward());
+                            site.kind.grant(&mut kit.artifacts);
                         }
                     }
                 }
@@ -375,10 +370,16 @@ mod tests {
         println!("Moving player, cumulative arrivals: {totals:?}");
         assert!(game.view().complete);
         assert!(game.view().kills >= 32);
-        assert_eq!(game.kit().artifacts.stacks, [0; 6]);
+        assert_eq!(
+            game.kit().artifacts.stacks,
+            [0; crate::domain::artifacts::TIERS.len()]
+        );
         assert_eq!(game.sites.coins, game.view().kills as u32 * 5);
         game.enter(true);
-        assert_eq!(game.kit().artifacts.stacks, [0; 6]);
+        assert_eq!(
+            game.kit().artifacts.stacks,
+            [0; crate::domain::artifacts::TIERS.len()]
+        );
         assert_eq!(game.profile().total(), 4);
     }
     #[test]

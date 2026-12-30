@@ -25,7 +25,7 @@ var skill_swing: Tween
 var frame := {}
 var cards := []
 var prompt := Label.new()
-var rewards: Array[String] = []
+var rewards: Array[Dictionary] = []
 var notice_ticks := 0
 var overlay := CanvasLayer.new()
 var wearables := []
@@ -334,13 +334,15 @@ func tick() -> void:
     frame = sim.step(pos,hero.dashed_this_tick,buttons)
     for i in old_events.size():
         if old_events[i]==0 and frame.events[i]>0:
-            rewards.append("Сирена включена    •    Уничтожь отряд со звёздами")
+            rewards.append({"text":"Сирена включена    •    Уничтожь отряд со звёздами"})
         elif old_events[i]>0 and frame.events[i]<0 and frame.hp>0:
-            rewards.append("Отряд уничтожен    •    Артефакты ×%d" % sites.sites[i].reward)
+            rewards.append({"text":"Отряд уничтожен    •    Артефакты ×%d" % sites.sites[i].reward})
     for i in old_stacks.size():
         var count: int = frame.artifacts[i]
         if count>old_stacks[i]:
-            rewards.append("%s   ×%d    •    %s" % [inventory.ARTIFACT_NAMES[i],count,inventory.artifact_effect(i,count)])
+            var tier: int = inventory.tiers[i]
+            var message := "%s    •    %s   ×%d    •    %s" % [inventory.RARITIES[tier],inventory.ARTIFACT_NAMES[i],count,inventory.artifact_effect(i,count)]
+            rewards.append({"text":message,"color":inventory.TINTS[tier]})
     if notice_ticks>0:
         notice_ticks -= 1
         if not notice_ticks: rewards.pop_front()
@@ -423,8 +425,9 @@ func render() -> void:
     elif not arena.fight.finished: hint = "I / "+menu+"   Инвентарь"
     if not home and frame.nearby>=0 and not arena.fight.finished:
         hint = sites.hint(frame,"E / △" if pad.playstation else "E / Y")
-    prompt.text = rewards[0] if notice_ticks and (home or frame.nearby<0) else hint
-    prompt.modulate = Color("ffcf78") if notice_ticks else Color.WHITE
+    var show_reward: bool = notice_ticks>0 and (home or frame.nearby<0)
+    prompt.text = rewards[0].text if show_reward else hint
+    prompt.modulate = rewards[0].get("color",Color("ffcf78")) if show_reward else Color.WHITE
     var info := "ГАРАЖ   /   01     •     0   Полигон"
     if not home:
         var status := "Натиск %d / 3   •   %d с" % [frame.group,frame.spawn_seconds]

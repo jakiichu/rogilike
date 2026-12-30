@@ -170,6 +170,7 @@ func run() -> void:
         await RenderingServer.frame_post_draw
         root.get_texture().get_image().save_png("/tmp/goblin-chest.png")
     check(g.frame.nearby==0 and "25" in g.prompt.text,"price prompt")
+    check("10%" in g.prompt.text,"common chest rare chance")
     var coins:int = g.frame.coins
     pad(JOY_BUTTON_Y)
     g.tick()
@@ -179,6 +180,8 @@ func run() -> void:
     check(Array(g.frame.artifacts).reduce(func(a,b): return a+b,0)==1,"no second purchase")
     press(KEY_I)
     var artifact: int = g.frame.artifacts.find(1)
+    var rarity: String = inv.RARITIES[inv.tiers[artifact]]
+    check(rarity in inv.artifacts[artifact].text and rarity in g.prompt.text,"rarity in inventory and reward")
     check(artifact>=0 and "1 / 3" in inv.artifacts[artifact].text,"inventory shows artifact stack")
     if DisplayServer.get_name()!="headless":
         await RenderingServer.frame_post_draw

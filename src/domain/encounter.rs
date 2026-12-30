@@ -612,6 +612,33 @@ impl Encounter {
 mod tests {
     use super::*;
     #[test]
+    fn plate_reduces_contact_and_reactor_hits_neighbours() {
+        use crate::domain::{
+            artifacts::{PLATE, REACTOR},
+            kit::Kit,
+        };
+        let mut g = Encounter::yard();
+        let mut kit = Kit {
+            bare_head: true,
+            ..Default::default()
+        };
+        kit.artifacts.stacks[PLATE] = 2;
+        kit.artifacts.stacks[REACTOR] = 1;
+        g.players[0].weapon = kit.weapon();
+        g.players[0].kit = Some(kit);
+        g.players[0].take_hit(15, false, 0.);
+        assert_eq!(g.players[0].hp, 89);
+        for (i, b) in g.bots.iter_mut().enumerate() {
+            b.pos = Pos {
+                x: 1. + 3. * i as f32,
+                y: 0.,
+            };
+            b.hp = 100;
+        }
+        g.shoot(0, Pos::default(), 0.);
+        assert_eq!((g.bots[1].hp, g.bots[2].hp), (75, 100));
+    }
+    #[test]
     fn powder_chains_once_and_counts_every_kill() {
         let mut g = Encounter::yard();
         let mut kit = super::super::kit::Kit::default();

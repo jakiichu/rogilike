@@ -30,8 +30,10 @@ var go: Button
 var back: Button
 var title: Label
 var summary: Label
-const ARTIFACT_NAMES := ["Зубчатка","Клык","Хронометр","Порох","Турбина","Линза"]
-const ARTIFACT_COLORS := ["ffbc65","ff8a87","7bd7ff","ff9466","71f1c7","d3a6ff"]
+const ARTIFACT_NAMES := ["Зубчатка","Клык","Хронометр","Порох","Турбина","Линза","Бронелист","Реактор"]
+const RARITIES := ["Обычный","Необычный","Редкий","Легендарный"]
+const TINTS := [Color("eef2f6"),Color("7bed97"),Color("71bdff"),Color("ffab50")]
+var tiers: PackedByteArray
 var artifacts: Array[Label] = []
 var artifact_title: Label
 
@@ -46,12 +48,14 @@ var state := {}
 
 func artifact_effect(id: int, stacks: int) -> String:
     match id:
-        0: return "+%d%% к урону автоатак" % (10*stacks)
+        0: return "+%d%% урона автоатак" % (10*stacks)
         1: return "+%d ОЗ за убийство" % (3*stacks)
-        2: return "−%.1f с к КД за убийство" % (0.2*stacks)
-        3: return "Взрыв · %d урона на 4 м" % (45*stacks)
+        2: return "−%.1f с КД за убийство" % (0.2*stacks)
+        3: return "Взрыв при гибели · %d" % (45*stacks)
         4: return "+%d%% к скорости бега" % (8*stacks)
-        _: return "%d%% на двойной урон" % (15*stacks)
+        5: return "%d%% на двойной урон" % (15*stacks)
+        6: return "−%d урона за удар" % (2*stacks)
+        _: return "Взрыв при ударе · %d" % (25*stacks)
 
 func box(fill: Color, edge: Color, width: int) -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
@@ -128,12 +132,16 @@ func build(scene) -> void:
         cell.mouse_entered.connect(describe.bind(i))
     label(main,Vector2(581,266),"ЗЕЛЬЯ    /    1 – 4",15,MUTED)
     artifact_title = label(main,Vector2(144,465),"",15,MINT)
-    for i in 6:
-        var cell := label(main,Vector2(144+(i%3)*223,493+int(i/3)*68),"",14,Color.WHITE)
-        cell.size = Vector2(216,61)
+    tiers = garage.sim.artifact_tiers()
+    var order := range(tiers.size())
+    order.sort_custom(func(a,b): return tiers[a]<tiers[b] or (tiers[a]==tiers[b] and a<b))
+    artifacts.resize(tiers.size())
+    for i in order.size():
+        var cell := label(main,Vector2(144+(i%4)*167,493+int(i/4)*68),"",13,Color.WHITE)
+        cell.size = Vector2(161,61)
         cell.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
         cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        artifacts.append(cell)
+        artifacts[order[i]] = cell
     label(main,Vector2(838,27),"ИНВЕНТАРЬ",27,MINT)
     summary = label(main,Vector2(838,92),"",17,Color.WHITE)
     summary.size.x = 226
@@ -223,15 +231,15 @@ func refresh(frame: Dictionary) -> void:
             slots[i].tooltip_text = item(i,id)
         else:
             slots[i].tooltip_text = DIR[i-5]+"  "+POTIONS[id]
-    artifact_title.text = "АРТЕФАКТЫ  /  СУНДУКИ И СИРЕНЫ  •  ДО КОНЦА ВЫЕЗДА" if home else "АРТЕФАКТЫ  /  МОНЕТЫ   %d   •   СЕРЫЕ ЕЩЁ НЕ ПОЛУЧЕНЫ" % frame.coins
+    artifact_title.text = "АРТЕФАКТЫ  /  СУНДУКИ И СИРЕНЫ  •  ДО КОНЦА ВЫЕЗДА" if home else "АРТЕФАКТЫ  /  МОНЕТЫ   %d   •   ЯРКАЯ РАМКА — В БИЛДЕ" % frame.coins
     if not home and (frame.complete or frame.hp<=0): artifact_title.text = "АРТЕФАКТЫ  /  ИТОГ ВЫЕЗДА"
-    for i in 6:
+    for i in tiers.size():
         var stacks: int = frame.artifacts[i]
-        var tint := Color(ARTIFACT_COLORS[i]) if stacks else Color("94a6b5")
+        var tint := TINTS[tiers[i]] as Color
         var cell := artifacts[i]
-        cell.text = ARTIFACT_NAMES[i]+"   %d / 3" % stacks+"\n"+artifact_effect(i,maxi(1,stacks))
-        cell.add_theme_color_override("font_color",tint)
-        cell.add_theme_stylebox_override("normal",box(Color("1d2b33") if stacks else Color("171d21"),tint if stacks else Color("36434b"),1))
+        cell.text = RARITIES[tiers[i]]+"\n"+ARTIFACT_NAMES[i]+"   %d / 3" % stacks+"\n"+artifact_effect(i,maxi(1,stacks))
+        cell.add_theme_color_override("font_color",tint if stacks else tint.lerp(Color("87939e"),0.55))
+        cell.add_theme_stylebox_override("normal",box(Color("10151b").lerp(tint,0.12) if stacks else Color("161c22"),tint if stacks else Color("36434b"),2 if stacks else 1))
 
 func select_slot(slot: int) -> void:
     last_slot = slot

@@ -26,6 +26,13 @@ impl GarageSim {
         vdict! {"centers":centers,"kinds":kinds,"links":links,"pads":pads,"exit":m.exit as i32,"half":HALF,"width":WIDTH,"step":STEP}
     }
     #[func]
+    fn artifact_tiers(&self) -> PackedByteArray {
+        goblin_sim::domain::artifacts::TIERS
+            .into_iter()
+            .map(|r| r as u8)
+            .collect()
+    }
+    #[func]
     fn sites(&self) -> Array<VarDictionary> {
         self.game
             .sites
@@ -82,6 +89,16 @@ impl GarageSim {
             let sites = &self.game.sites;
             frame.set("coins", sites.coins);
             frame.set("nearby", sites.nearby.map_or(-1, |i| i as i32));
+            if let Some(i) = sites.nearby {
+                let kind = sites.list[i].kind;
+                let pool = k.artifacts.pool(kind.weights(), kind.minimum());
+                let total = pool.iter().sum::<u8>().max(1);
+                frame.set(
+                    "rare_chance",
+                    100. * f32::from(pool[2] + pool[3]) / f32::from(total),
+                );
+                frame.set("legendary_only", pool[3] == total);
+            }
             let mut progress = vec![0_i32; sites.list.len()];
             let mut elites = 0_i64;
             for (i, b) in self.game.view().bots.iter().enumerate() {
