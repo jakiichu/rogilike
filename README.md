@@ -375,6 +375,17 @@
 
 Первая команда собирает GDExtension в release и запускает гараж. Для прямого запуска полигона используй `./play.sh -- training`. Вторая автоматически проходит четыре режима с движением по кругу, печатает замеры в терминал и закрывает окно.
 
+## Запуск 3D-прототипа на Windows x86-64
+
+Нужны Cargo, Rust и Godot 4.5.1. Классический установщик Rust ставит MSVC-тулчейн, которому нужен Visual C++ Build Tools; если их нет, подойдёт GNU-тулчейн: `rustup toolchain install stable-x86_64-pc-windows-gnu`. Скрипт ищет Godot в `.tools/Godot_v4.5.1-stable_win64_console.exe` или в PATH, другой путь можно передать через переменную GODOT.
+
+```powershell
+.\play.ps1
+.\play.ps1 --disable-vsync -- bench
+```
+
+Скрипт собирает `infrastructure/target/release/goblin_bridge.dll`, копирует её в `game/bin/goblin_bridge.dll` и запускает игру. Путь к библиотеке прописан в `game/battle.gdextension` для `windows.x86_64`. Headless-тесты запускаются так же, как на Linux, через `Godot_v4.5.1-stable_win64_console.exe --headless --path game --fixed-fps 60 --script res://test_movement.gd`.
+
 ### Steam Controller первого поколения на Linux
 
 Запусти Steam и включи контроллер. Запускай как обычно — `./play.sh`, `./play.sh -- craft` или `./play.sh -- join 192.168.1.10`. Игра автоматически определяет оригинальный Steam Controller по идентификатору HID в Linux. Игра захватывает мышь для правого трекпада, в мастерской курсор снова свободен.
