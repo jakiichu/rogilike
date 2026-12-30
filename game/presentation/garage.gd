@@ -7,7 +7,11 @@ const ITEMS := [["Спринт","Турбосапоги"],["Шоковая во�
 const SKILLS := ["Круговой удар","Землетрясение","Мощный выстрел","Разрывной болт"]
 const COLORS := ["5be3ff","a6e64a","ff9571","ffbe44","ffbe44","47ffbd"]
 var inventory := preload("res://presentation/inventory.gd").new()
-var yard := preload("res://presentation/foundry_yard.gd").new()
+const District = preload("res://presentation/district.gd")
+var fixed_yard := preload("res://presentation/foundry_yard.gd").new()
+var yard := fixed_yard
+var map_seed := -1
+var requested_seed := -1
 var radar := preload("res://presentation/yard_radar.gd").new()
 var sim := GarageSim.new()
 var store := preload("res://infrastructure/talent_store.gd").new()
@@ -20,6 +24,8 @@ var skill_swing: Tween
 var frame := {}
 var cards := []
 var prompt := Label.new()
+var rewards: Array[String] = []
+var notice_ticks := 0
 var overlay := CanvasLayer.new()
 var wearables := []
 var walls := StaticBody3D.new()
@@ -40,6 +46,9 @@ func sign_at(point: Vector3, title: String, tint: Color) -> void:
 func build(scene) -> void:
     arena = scene
     arena.add_child(yard)
+    for arg in OS.get_cmdline_user_args():
+        if arg.begins_with("seed=") and arg.substr(5).is_valid_int():
+            requested_seed = arg.substr(5).to_int() & 0xffffffff
     saved = store.restore(sim)
     add_child(walls)
     walls.collision_layer = 0
@@ -115,6 +124,9 @@ func build(scene) -> void:
     inventory.build(self)
     inventory.equipped.connect(equip)
     inventory.dismissed.connect(inventory.close)
+    inventory.random_depart.connect(func():
+        inventory.close()
+        enter(false,randi()))
     inventory.depart.connect(func():
         inventory.close()
         enter(false))
@@ -153,12 +165,32 @@ func build(scene) -> void:
     bubble.hide()
     overlay.hide()
 
-func enter(lobby: bool) -> void:
+func restore_floor() -> void:
+    yard.activate(false)
+    if yard!=fixed_yard:
+        yard.queue_free()
+        yard = fixed_yard
+    arena.base_floor.show()
+    arena.base_floor.collision_layer = 1
+
+func enter(lobby: bool, generation := -1) -> void:
     active = true
     home = lobby
     buttons = 0
     frame = {}
-    sim.enter(home)
+    rewards.clear()
+    notice_ticks = 0
+    restore_floor()
+    if not home and generation>=0:
+        map_seed = generation
+        var district := District.new()
+        arena.add_child(district)
+        district.build_map(arena,sim,sim.explore(map_seed))
+        yard = district
+        arena.base_floor.hide()
+        arena.base_floor.collision_layer = 0
+    else:
+        sim.enter(home,randi())
     arena.training = false
     arena.playing = true
     arena.upgraded = false
@@ -185,7 +217,7 @@ func enter(lobby: bool) -> void:
 
 func leave() -> void:
     active = false
-    yard.activate(false)
+    restore_floor()
     arena.fight.yard = null
     arena.cam.environment.fog_density = 0.009
     walls.collision_layer = 0
@@ -265,6 +297,9 @@ func command(event: InputEvent) -> bool:
         KEY_Q: buttons |= 2
         KEY_F: buttons |= 4
         KEY_TAB: return true
+        KEY_F9: enter(false,randi())
+        KEY_F10:
+            if map_seed>=0: enter(false,map_seed)
         KEY_T:
             if home:
                 open_inventory()
@@ -287,13 +322,24 @@ func tick() -> void:
     var previous: int = frame.get("gun",-1)
     var points: int = frame.get("points",0)
     var pos: Vector3 = hero.position
-    if not home: pos.y = maxf(0,pos.y-yard.elevation(pos.z))
+    if not home: pos.y = maxf(0,pos.y-yard.elevation(pos.z,pos.x))
+    var old_stacks: PackedByteArray = frame.get("artifacts",PackedByteArray())
     frame = sim.step(pos,hero.dashed_this_tick,buttons)
+    for i in old_stacks.size():
+        var count: int = frame.artifacts[i]
+        if count>old_stacks[i]:
+            rewards.append("%s   ×%d    •    %s" % [inventory.ARTIFACT_NAMES[i],count,inventory.artifact_effect(i,count)])
+    if notice_ticks>0:
+        notice_ticks -= 1
+        if not notice_ticks: rewards.pop_front()
+    if not rewards.is_empty() and not notice_ticks: notice_ticks = 145
+    if frame.has("explosions"):
+        for point in frame.explosions: fight.splash(point,frame.blast_radius)
     if not home:
         yard.launch(hero)
         yard.signal_hatch(frame.hatch,frame.ticks)
         radar.queue_redraw()
-        frame.target.y += yard.elevation(frame.target.z)
+        frame.target.y += yard.elevation(frame.target.z,frame.target.x)
     buttons = 0
     if points>0 and frame.points>points: saved = store.save(sim.talents())
     hero.run_speed = hero.SPEED*frame.speed*(1.4 if frame.buffs[3]>0 else 1.0)
@@ -357,17 +403,19 @@ func render() -> void:
     if pad.desktop: menu = "X" if home else "Л. пад"
     var hint := ""
     if home:
-        hint = "I / "+menu+"   Инвентарь     •     Выбери оружие на выезд"
+        hint = "I / "+menu+"   Инвентарь     •     F9   Случайная карта"
         if at_gate():
             var gate := "E" if pad.enabled else ("E / □" if pad.playstation else "E / X")
             hint = gate+"   Начать выезд     •     I / "+menu+"   Инвентарь"
     elif not arena.fight.finished: hint = "I / "+menu+"   Инвентарь"
-    prompt.text = hint
+    prompt.text = rewards[0] if notice_ticks else hint
+    prompt.modulate = Color("ffcf78") if notice_ticks else Color.WHITE
     var info := "ГАРАЖ   /   01     •     0   Полигон"
     if not home:
         var status := "Натиск %d / 3   •   %d с" % [frame.group,frame.spawn_seconds]
         if frame.spawn_seconds==0: status = "К выходу" if frame.complete else "Добей роботов"
-        info = "%s   •   %s   •   Врагов %d" % [yard.sector(arena.hero.position.z),status,frame.remaining]
+        info = "%s   •   %s   •   Врагов %d" % [yard.sector(arena.hero.position.z,arena.hero.position.x),status,frame.remaining]
+        if yard!=fixed_yard: info += "\nSeed %d    •    F9 новая   /   F10 повтор" % map_seed
         info += "\nУбито %d    •    R / Back   В гараж" % frame.kills
     info += "\nАвтоатака     C / "+skill+"   Навык оружия"
     info += "\nОЗ %d    •    %s" % [frame.hp,"Заклёпочник открыт" if frame.unlocked else "До открытия Заклёпочника   %d / 3" % mini(3,frame.kills)]

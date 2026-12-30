@@ -159,9 +159,18 @@ func run() -> void:
         g.tick()
         if g.frame.kills>=6: break
     check(g.frame.points==2 and g.store.restore(other) and other.talents().total==2,"six kills award one saved point")
+    check(Array(g.frame.artifacts).reduce(func(a,b): return a+b,0)==1 and g.notice_ticks>0,"automatic artifact and notification")
+    press(KEY_I)
+    var artifact: int = g.frame.artifacts.find(1)
+    check(artifact>=0 and "1 / 3" in inv.artifacts[artifact].text,"inventory shows artifact stack")
+    if DisplayServer.get_name()!="headless":
+        await RenderingServer.frame_post_draw
+        root.get_texture().get_image().save_png("/tmp/goblin-artifacts.png")
+    press(KEY_ESCAPE)
     check(not g.sim.learn(0),"no spending in battle")
     check(g.frame.unlocked and g.frame.kills>=3,"unlock in combat")
     press(KEY_R)
+    check(Array(g.frame.artifacts).max()==0 and g.rewards.is_empty(),"return clears artifacts")
     press(KEY_E)
     click(inv.slots[3])
     check(not inv.choices[3].disabled,"unlocked after run")

@@ -9,6 +9,7 @@ const LIMIT: [usize; 3] = [6, 10, 16];
 
 #[derive(Default)]
 pub(super) struct Reinforcements {
+    pub map: Option<Box<super::district::District>>,
     next: u32,
     serial: usize,
     pub pending: Option<Pos>,
@@ -50,7 +51,10 @@ impl Reinforcements {
         // Rotate by the golden angle so successive attacks approach from different sides.
         let aim = hero.offset(Pos::angle(self.serial as f32 * 2.399_963_1), 20.);
         let score = |p: &Pos| p.minus(aim).len2();
+        let generated = self.map.as_ref();
         self.pending = pads
+            .filter(|_| generated.is_none())
+            .chain(generated.into_iter().flat_map(|m| m.pads.iter().copied()))
             .map(|[x, y]| Pos { x, y })
             .filter(|&p| valid(p))
             .min_by(|a, b| score(a).total_cmp(&score(b)));

@@ -4,15 +4,25 @@ extends StaticBody3D
 const LOW := 16.0
 const HIGH := 32.0
 const RISE := 6.0
-const EXIT := Vector3(0,RISE,-52)
+var destination := Vector3(0,RISE,-52)
 var warning: MeshInstance3D
 var limit: float
 var pads: PackedVector2Array
 
-func elevation(z: float) -> float:
+func elevation(z: float,_x := 0.0) -> float:
     return clampf((absf(z)-LOW)/(HIGH-LOW),0,1)*RISE
 
-func sector(z: float) -> String:
+func tilt(point: Vector3) -> Vector3:
+    if absf(point.z)>LOW and absf(point.z)<HIGH:
+        return Vector3(-signf(point.z)*atan2(RISE,HIGH-LOW),0,0)
+    return Vector3.ZERO
+
+func draw_map(radar: Control,factor: float) -> void:
+    for side in [-1,1]:
+        var edge := HIGH*factor
+        radar.draw_rect(Rect2(-86,-86 if side<0 else edge,172,86-edge),Color("ff88352e" if side<0 else "30dfdc2e"))
+
+func sector(z: float,_x := 0.0) -> String:
     if absf(z)<LOW: return "ПРОКАТ"
     if absf(z)<HIGH: return "СКАТ"
     return "ПЛАВИЛЬНЯ" if z<0 else "ПОГРУЗКА"
@@ -89,7 +99,7 @@ func build(arena,sim: GarageSim) -> void:
             for step in range(-3,4):
                 parts.append([Vector3(x+step*0.45,0.08,z+signi(z)*(0.8-abs(step)*0.45)),Vector3(0.48,0.06,0.5),"63ffbd"])
     for pad in pads:
-        var origin := Vector3(pad.x,elevation(pad.y)+0.04,pad.y)
+        var origin := Vector3(pad.x,elevation(pad.y,pad.x)+0.04,pad.y)
         parts.append([origin,Vector3(4,0.04,2.6),"1b2832"])
         for side in [-1,1]:
             parts.append([origin+Vector3(0,0.03,side*1.1),Vector3(3.7,0.02,0.14),"ff6251"])
@@ -103,7 +113,7 @@ func build(arena,sim: GarageSim) -> void:
 func signal_hatch(pad: Vector2, ticks: int) -> void:
     warning.visible = pad!=Vector2.ZERO
     if not warning.visible: return
-    var at := Vector3(pad.x,elevation(pad.y)+0.16,pad.y)
+    var at := Vector3(pad.x,elevation(pad.y,pad.x)+0.16,pad.y)
     if warning.position!=at:
         warning.position = at
         warning.reset_physics_interpolation()

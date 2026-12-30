@@ -30,9 +30,13 @@ impl Default for Garage {
 }
 impl Garage {
     pub fn enter(&mut self, home: bool) {
+        self.enter_seeded(home, 0);
+    }
+    pub fn enter_seeded(&mut self, home: bool, seed: u64) {
         let old = self.combat.0.players[0].kit.take().unwrap_or_default();
         let kit = Kit {
             talents: self.profile.learned(),
+            artifacts: crate::domain::artifacts::Artifacts::seeded(seed),
             variants: old.variants,
             gun: old.gun,
             bare_head: old.bare_head,
@@ -54,6 +58,11 @@ impl Garage {
         self.home = home;
         self.dash = 0.;
         self.pulse = 0.;
+    }
+    pub fn explore(&mut self, seed: u64) -> &crate::domain::district::District {
+        self.enter_seeded(false, seed);
+        self.combat.0.generate_district(seed);
+        self.combat.0.district().unwrap()
     }
     pub fn profile(&self) -> Profile {
         self.profile
@@ -172,8 +181,17 @@ impl Garage {
                 }
             }
             self.unlocked |= self.combat.0.kills >= 3;
-            self.combat.0.players[0].kit.as_mut().unwrap().artifacts =
-                (self.combat.0.kills / 6) as u32;
+            if kills > previous {
+                let player = &mut self.combat.0.players[0];
+                let kit = player.kit.as_mut().unwrap();
+                kit.artifacts.on_kills(
+                    kills - previous,
+                    &mut player.hp,
+                    kit.talents.max_hp(),
+                    &mut kit.remaining,
+                );
+                kit.artifacts.award(previous, kills);
+            }
         }
     }
     pub fn yard_status(&self) -> (u32, Option<[f32; 2]>) {
@@ -221,7 +239,12 @@ mod tests {
         println!("Moving player, cumulative arrivals: {totals:?}");
         assert!(game.view().complete);
         assert!(game.view().kills >= 32);
+        assert_eq!(
+            game.kit().artifacts.stacks.iter().sum::<u8>() as usize,
+            game.view().kills / 6
+        );
         game.enter(true);
+        assert_eq!(game.kit().artifacts.stacks, [0; 6]);
         assert_eq!(game.profile().total(), 4);
     }
     #[test]

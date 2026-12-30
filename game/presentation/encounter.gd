@@ -8,11 +8,10 @@ var yard: Yard
 
 func surface(node: Node3D, point: Vector3, offset: float) -> void:
     node.position = point+Vector3.UP*offset
-    node.rotation.x = 0
+    node.rotation = Vector3.ZERO
     if yard:
-        node.position.y += yard.elevation(point.z)
-        if absf(point.z)>yard.LOW and absf(point.z)<yard.HIGH:
-            node.rotation.x = -signf(point.z)*atan2(yard.RISE,yard.HIGH-yard.LOW)
+        node.position.y += yard.elevation(point.z,point.x)
+        node.rotation = yard.tilt(point)
 
 var arms: Node3D
 var swing: Tween
@@ -152,7 +151,7 @@ func reset(active: bool, mods: bool) -> void:
     banner.text = ""
     message.text = ""
     press.hide()
-    exit_marker.position = (yard.EXIT if yard else EXIT)+Vector3.UP*0.08
+    exit_marker.position = (yard.destination if yard else EXIT)+Vector3.UP*0.08
     exit_marker.hide()
     for i in robots.size():
         robots[i].hide()
@@ -216,7 +215,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
         if not body.visible: continue
         var heavy := data[k+3]>100
         body.scale = Vector3.ONE*(1.45 if heavy else 1.0)
-        body.position = Vector3(data[k],yard.elevation(data[k+1]) if yard else 0,data[k+1])
+        body.position = Vector3(data[k],yard.elevation(data[k+1],data[k]) if yard else 0,data[k+1])
         var dir: Vector3 = hero.position-body.position
         body.rotation.y = atan2(dir.x,dir.z)
         if fresh: body.reset_physics_interpolation()
@@ -238,7 +237,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
     var start: Vector3 = hero.position+Vector3.UP
     for i in state.hits.size():
         var hit: Vector3 = state.hits[i]
-        if yard: hit.y += yard.elevation(hit.z)
+        if yard: hit.y += yard.elevation(hit.z,hit.x)
         if melee and i==0:
             var local := arms.get_parent_node_3d().to_local(to_global(hit))
             var aim := atan2(-local.x,-local.z)

@@ -12,6 +12,20 @@ struct GarageSim {
 #[godot_api]
 impl GarageSim {
     #[func]
+    fn explore(&mut self, seed: u32) -> VarDictionary {
+        use goblin_sim::domain::district::{HALF, STEP, WIDTH};
+        let m = self.game.explore(seed.into());
+        let centers: PackedVector3Array = m
+            .islands
+            .iter()
+            .map(|s| Vector3::from_array(s.center))
+            .collect();
+        let kinds: PackedByteArray = m.islands.iter().map(|s| s.kind).collect();
+        let links: PackedInt32Array = m.links.iter().flatten().map(|&i| i as i32).collect();
+        let pads: PackedVector2Array = m.pads.iter().map(|&[x, z]| Vector2::new(x, z)).collect();
+        vdict! {"centers":centers,"kinds":kinds,"links":links,"pads":pads,"exit":m.exit as i32,"half":HALF,"width":WIDTH,"step":STEP}
+    }
+    #[func]
     fn yard_limit(&self) -> f32 {
         Encounter::YARD_LIMIT
     }
@@ -35,8 +49,8 @@ impl GarageSim {
         vdict! {"total":p.total(),"mask":p.mask(),"free":p.free(),"max_hp":p.learned().max_hp()}
     }
     #[func]
-    fn enter(&mut self, home: bool) {
-        self.game.enter(home);
+    fn enter(&mut self, home: bool, seed: u32) {
+        self.game.enter_seeded(home, seed.into());
     }
     #[func]
     fn equip(&mut self, slot: i32, variant: u8) -> bool {
@@ -67,7 +81,19 @@ impl GarageSim {
         frame.set("target", Vector3::new(k.target.0, 0.8, k.target.1));
         frame.set("head", i32::from(k.bare_head));
         frame.set("belt", PackedByteArray::from(k.belt.slots.as_slice()));
-        frame.set("artifacts", k.artifacts);
+        frame.set(
+            "artifacts",
+            PackedByteArray::from(k.artifacts.stacks.as_slice()),
+        );
+        if !k.explosions.is_empty() {
+            let blasts: PackedVector3Array = k
+                .explosions
+                .iter()
+                .map(|&(x, z)| Vector3::new(x, 0., z))
+                .collect();
+            frame.set("explosions", blasts);
+            frame.set("blast_radius", goblin_sim::domain::artifacts::RADIUS);
+        }
         let seconds = |v: &[u32]| {
             v.iter()
                 .map(|t| *t as f32 / 60.)
@@ -78,7 +104,7 @@ impl GarageSim {
         frame.set("points", self.game.profile().total());
         frame.set("free", self.game.profile().free());
         frame.set("max_hp", k.talents.max_hp());
-        frame.set("speed", k.talents.speed());
+        frame.set("speed", k.talents.speed() * k.artifacts.speed());
         frame.set("gun", k.weapon().gun as i32);
         frame.set("shield", k.shield as f32 / 60.);
         frame.set("unlocked", self.game.unlocked);

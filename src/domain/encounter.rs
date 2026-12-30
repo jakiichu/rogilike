@@ -32,6 +32,7 @@ pub struct Bot {
     pub windup: u32,
     recovery: u32,
     pub flash: u32,
+    just_killed: bool,
 }
 impl Bot {
     fn new(pos: Pos, heavy: bool) -> Self {
@@ -44,6 +45,7 @@ impl Bot {
             windup: 0,
             recovery: 0,
             flash: 0,
+            just_killed: false,
         }
     }
     pub fn location(&self) -> (f32, f32) {
@@ -53,6 +55,7 @@ impl Bot {
         if self.max_hp > 100 { 3. } else { 2.1 }
     }
     fn hurt(&mut self, amount: i32) {
+        self.just_killed |= self.hp > 0 && self.hp <= amount;
         self.hp = (self.hp - amount).max(0);
         self.flash = 5;
     }
@@ -70,7 +73,7 @@ pub struct Encounter {
     pub ticks: u32,
     groups: Vec<usize>,
     hard: bool,
-    yard: Option<Reinforcements>,
+    yard: Option<Box<Reinforcements>>,
     pub impacts: Vec<(f32, f32)>,
     pub strike: (f32, f32),
     pub countdown: u32,
@@ -100,7 +103,7 @@ impl Encounter {
             ticks: 0,
             groups: groups.to_vec(),
             hard,
-            yard: yard.then(Reinforcements::default),
+            yard: yard.then(Box::default),
             impacts: Vec::new(),
             countdown: 0,
             strike: (0., 0.),
@@ -124,6 +127,17 @@ impl Encounter {
     }
     pub(crate) fn yard() -> Self {
         Self::build(Weapon::preset(false), &[], false, true)
+    }
+    pub(crate) fn generate_district(&mut self, seed: u64) {
+        let map = super::district::District::generate(seed);
+        self.bots.clear();
+        for y in [-26., 26.] {
+            self.spawn_pair(Pos { x: -4., y });
+        }
+        self.yard.as_mut().unwrap().map = Some(Box::new(map));
+    }
+    pub(crate) fn district(&self) -> Option<&super::district::District> {
+        self.yard.as_ref()?.map.as_deref()
     }
     pub fn yard_status(&self) -> (u32, Option<[f32; 2]>) {
         (
@@ -275,14 +289,13 @@ impl Encounter {
             visited[bounce] = i;
             origin = self.bots[i].pos;
             self.impacts.push((origin.x, origin.y));
-            let p = &self.players[index];
-            self.bots[i].hurt(p.upgrades.damage(p.weapon.hit_damage(bounce)));
-            if self.players[index].weapon.blast > 0 {
+            let p = &mut self.players[index];
+            let crit = p.kit.as_mut().is_some_and(|k| k.artifacts.critical());
+            let damage = p.upgrades.damage(p.weapon.hit_damage(bounce));
+            self.bots[i].hurt(if crit { damage * 2 } else { damage });
+            if p.weapon.blast > 0 {
                 for b in &mut self.bots {
-                    if b.hp > 0
-                        && b.pos.minus(origin).len2()
-                            <= self.players[index].weapon.radius * self.players[index].weapon.radius
-                    {
+                    if b.hp > 0 && b.pos.minus(origin).len2() <= p.weapon.radius * p.weapon.radius {
                         b.hurt(p.upgrades.damage(p.weapon.blast));
                     }
                 }
@@ -290,6 +303,29 @@ impl Encounter {
         }
         if self.impacts.len() > start {
             self.players[index].fired();
+        }
+    }
+    fn detonate(&mut self) {
+        let Some(kit) = self.players[0].kit.as_mut() else {
+            return;
+        };
+        kit.explosions.clear();
+        let damage = kit.artifacts.explosion();
+        // Consume each death once, including kills caused by another blast.
+        while let Some(bot) = self.bots.iter_mut().find(|b| b.just_killed) {
+            bot.just_killed = false;
+            if damage == 0 {
+                continue;
+            }
+            let origin = bot.pos;
+            kit.explosions.push((origin.x, origin.y));
+            for target in &mut self.bots {
+                if target.hp > 0
+                    && target.pos.minus(origin).len2() <= super::artifacts::RADIUS.powi(2)
+                {
+                    target.hurt(damage);
+                }
+            }
         }
     }
     pub(crate) fn practice(&mut self, input: CombatInput) {
@@ -362,6 +398,7 @@ impl Encounter {
                 self.spawn_pair(pad);
             }
         }
+        let district = self.yard.as_ref().and_then(|r| r.map.as_deref());
         let before = self.remaining();
         for bot in &mut self.bots {
             if bot.hp == 0 {
@@ -398,6 +435,8 @@ impl Encounter {
                 } else {
                     (delta, 6.8)
                 };
+                let direction =
+                    district.map_or(direction, |map| map.steer(bot.pos, inputs[target].pos()));
                 bot.pos = bot.pos.offset(direction.unit(), speed / HZ as f32);
             }
         }
@@ -434,6 +473,9 @@ impl Encounter {
         };
         let edge = limit - 0.7;
         for b in &mut self.bots {
+            if let Some(map) = district {
+                b.pos = map.constrain(b.pos);
+            }
             b.pos.x = b.pos.x.clamp(-edge, edge);
             b.pos.y = b.pos.y.clamp(-edge, edge);
             for (p, input) in self.players.iter().zip(inputs) {
@@ -482,12 +524,16 @@ impl Encounter {
                 self.split = self.impacts.len();
             }
         }
+        if self.yard.is_some() {
+            self.detonate();
+        }
         // The foundry press leads the player by 0.6 s, then locks its aim.
         let left = self.remaining();
         if (self.hard || self.group >= 2) && left > 0 {
             if self.countdown == 0 && self.ticks.is_multiple_of(210) {
                 let target = self.players.iter().position(|p| p.hp > 0).unwrap_or(leader);
                 let aim = inputs[target].pos().offset(motion[target], 36.);
+                let aim = self.district().map_or(aim, |m| m.constrain(aim));
                 self.strike = (
                     aim.x.clamp(1. - limit, limit - 1.),
                     aim.y.clamp(1. - limit, limit - 1.),
@@ -525,6 +571,53 @@ impl Encounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn powder_chains_once_and_counts_every_kill() {
+        let mut g = Encounter::yard();
+        let mut kit = super::super::kit::Kit::default();
+        kit.artifacts.stacks[super::super::artifacts::POWDER] = 1;
+        g.players[0].kit = Some(kit);
+        for (i, b) in g.bots.iter_mut().enumerate() {
+            b.pos = Pos {
+                x: 8. + 3. * i as f32,
+                y: 0.,
+            };
+            b.hp = 40;
+        }
+        g.players[0].weapon.damage = 0;
+        g.step([0.; 3], true, Some((9., 50)));
+        assert_eq!(
+            (
+                g.kills,
+                g.players[0].kit.as_ref().unwrap().explosions.len(),
+                g.xp.earned
+            ),
+            (4, 4, 1)
+        );
+        g.step([0.; 3], true, None);
+        assert!(g.players[0].kit.as_ref().unwrap().explosions.is_empty());
+    }
+    #[test]
+    fn district_robots_reach_exit_across_bridges() {
+        for seed in 0..10 {
+            let mut g = Encounter::yard();
+            g.generate_district(seed);
+            let map = g.district().unwrap();
+            let [x, _, z] = map.islands[map.exit].center;
+            g.players[0].weapon.damage = 0;
+            for _ in 0..3600 {
+                g.step([x, 0., z], true, None);
+            }
+            assert_eq!(g.remaining(), 16);
+            for b in &g.bots {
+                assert!(
+                    b.pos.minus(Pos { x, y: z }).len2() < 8. * 8.,
+                    "seed {seed}, stuck at {:?}",
+                    b.pos
+                );
+            }
+        }
+    }
     #[test]
     fn yard_timer_caps_reuse_and_exit() {
         let mut g = Encounter::yard();

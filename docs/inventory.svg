@@ -42,8 +42,8 @@
 <g id="section-5"><rect x="62" y="889" width="726" height="318" rx="14" fill="#24303a"/>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="92" y="943" fill="#73e8c0">05</text>
 <text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="150" y="944" fill="#ffca73">Артефакты и таланты</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="993" fill="#edf5ff">За каждые 6 роботов гоблин получает Зубчатку. Одна</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1023" fill="#edf5ff">даёт +10% к базовому урону автоатак, две — +20%.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="993" fill="#edf5ff">За каждые 6 убийств выпадает случайный артефакт.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1023" fill="#edf5ff">Можно собрать до трёх копий каждого вида.</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1053" fill="#edf5ff">После выезда они пропадают. За 6, 16 и 32</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1083" fill="#edf5ff">убийства получаешь по очку талантов (T). Зелье</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1113" fill="#edf5ff">действует секунды, таланты остаются навсегда.</text>
@@ -69,7 +69,7 @@
 <g id="section-8"><rect x="812" y="1231" width="726" height="318" rx="14" fill="#24303a"/>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="842" y="1285" fill="#73e8c0">08</text>
 <text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="900" y="1286" fill="#ffca73">Что ещё проверить</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1335" fill="#edf5ff">Тестовые идеи — зелье опыта, вампиризм и штаны-</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1335" fill="#edf5ff">Тестовые идеи — зелье опыта и штаны-</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1365" fill="#edf5ff">парашют. Важно проверить, можно ли выпить зелье в</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1395" fill="#edf5ff">движении, легко ли отличить временный баф от</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="1425" fill="#edf5ff">артефакта и понятно ли, что меняет чертёж до</text>

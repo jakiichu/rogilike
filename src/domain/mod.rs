@@ -1,4 +1,6 @@
+pub mod artifacts;
 pub mod benchmark;
+pub mod district;
 pub mod encounter;
 pub mod loadout;
 pub mod player;
@@ -42,6 +44,7 @@ impl Pos {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct Rng(pub(crate) u64);
 impl Rng {
     fn sample(&mut self) -> f32 {

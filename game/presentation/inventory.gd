@@ -1,6 +1,7 @@
 extends ColorRect
 
 signal equipped(slot: int, variant: int)
+signal random_depart
 signal depart
 signal dismissed
 
@@ -22,13 +23,18 @@ var images := []
 var main := Control.new()
 var picker := Control.new()
 var talents := preload("res://presentation/talent_tree.gd").new()
+var map_button: Button
 var talent_button: Button
 var close_button: Button
 var go: Button
 var back: Button
 var title: Label
 var summary: Label
-var artifacts: Label
+const ARTIFACT_NAMES := ["Зубчатка","Клык","Хронометр","Порох","Турбина","Линза"]
+const ARTIFACT_COLORS := ["ffbc65","ff8a87","7bd7ff","ff9466","71f1c7","d3a6ff"]
+var artifacts: Array[Label] = []
+var artifact_title: Label
+
 var previous_mouse := Input.MOUSE_MODE_VISIBLE
 var home := true
 var desktop := false
@@ -37,6 +43,15 @@ var weapon_name: Label
 var axis_held := false
 var garage
 var state := {}
+
+func artifact_effect(id: int, stacks: int) -> String:
+    match id:
+        0: return "+%d%% к урону автоатак" % (10*stacks)
+        1: return "+%d ОЗ за убийство" % (3*stacks)
+        2: return "−%.1f с к КД за убийство" % (0.2*stacks)
+        3: return "Взрыв · %d урона на 4 м" % (45*stacks)
+        4: return "+%d%% к скорости бега" % (8*stacks)
+        _: return "%d%% на двойной урон" % (15*stacks)
 
 func box(fill: Color, edge: Color, width: int) -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
@@ -112,11 +127,13 @@ func build(scene) -> void:
         cell.focus_entered.connect(describe.bind(i))
         cell.mouse_entered.connect(describe.bind(i))
     label(main,Vector2(581,266),"ЗЕЛЬЯ    /    1 – 4",15,MUTED)
-    label(main,Vector2(32,526),"АРТЕФАКТЫ ЗАБЕГА",15,MINT)
-    artifacts = label(main,Vector2(32,554),"",18,Color.WHITE)
-    artifacts.size = Vector2(774,72)
-    artifacts.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    artifacts.add_theme_stylebox_override("normal",box(Color("12181b"),Color("465958"),1))
+    artifact_title = label(main,Vector2(144,465),"",15,MINT)
+    for i in 6:
+        var cell := label(main,Vector2(144+(i%3)*223,493+int(i/3)*68),"",14,Color.WHITE)
+        cell.size = Vector2(216,61)
+        cell.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+        cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        artifacts.append(cell)
     label(main,Vector2(838,27),"ИНВЕНТАРЬ",27,MINT)
     summary = label(main,Vector2(838,92),"",17,Color.WHITE)
     summary.size.x = 226
@@ -126,10 +143,12 @@ func build(scene) -> void:
     back.pressed.connect(back_out)
     close_button = button(self,Rect2(930,595,226,56),"Закрыть")
     close_button.pressed.connect(back_out)
-    go = button(main,Rect2(836,485,226,56),"Начать выезд   →")
+    go = button(main,Rect2(836,497,226,46),"Заводской двор   →")
     go.add_theme_stylebox_override("normal",box(Color("166552"),MINT,1))
     go.pressed.connect(func(): depart.emit())
-    talent_button = button(main,Rect2(836,413,226,56),"Таланты")
+    map_button = button(main,Rect2(836,442,226,46),"Случайная карта   →")
+    map_button.pressed.connect(func(): random_depart.emit())
+    talent_button = button(main,Rect2(836,387,226,46),"Таланты")
     talent_button.pressed.connect(open_talents)
     talents.position = main.position
     add_child(talents)
@@ -171,7 +190,7 @@ func describe(slot: int) -> void:
     var tag: String = NAMES[slot] if slot<5 else "Зелье   "+DIR[slot-5]
     summary.text = tag.to_upper()+"\n\n"+item(slot,id)+"\n\n"+detail(slot,id)
     if slot>=5 and state.potion_cd[id]>0: summary.text += "\n\nГотово через %.1f с" % state.potion_cd[id]
-    summary.text += "\n\n"+("Выбери слот для замены" if home else "Бой на паузе. Смена в гараже.")
+    if not home: summary.text += "\n\nБой на паузе. Смена в гараже."
 
 func open(scene) -> void:
     home = scene.home
@@ -184,6 +203,7 @@ func open(scene) -> void:
     main.show()
     talents.hide()
     talent_button.visible = home
+    map_button.visible = home
     go.visible = home
     refresh(scene.frame)
     slots[last_slot].grab_focus()
@@ -203,7 +223,15 @@ func refresh(frame: Dictionary) -> void:
             slots[i].tooltip_text = item(i,id)
         else:
             slots[i].tooltip_text = DIR[i-5]+"  "+POTIONS[id]
-    artifacts.text = "    Пока пусто   ·   Первый артефакт за 6 роботов" if not frame.artifacts else "    Зубчатка  × %d      +%d%% к урону автоатак" % [frame.artifacts,10*frame.artifacts]
+    artifact_title.text = "АРТЕФАКТЫ  /  КАЖДЫЕ 6 УБИЙСТВ  •  ДО КОНЦА ВЫЕЗДА" if home else "АРТЕФАКТЫ  /  УБИЙСТВ ДО НАГРАДЫ   %d   •   СЕРЫЕ ЕЩЁ НЕ ПОЛУЧЕНЫ" % (6-frame.kills%6)
+    if not home and (frame.complete or frame.hp<=0): artifact_title.text = "АРТЕФАКТЫ  /  ИТОГ ВЫЕЗДА"
+    for i in 6:
+        var stacks: int = frame.artifacts[i]
+        var tint := Color(ARTIFACT_COLORS[i]) if stacks else Color("94a6b5")
+        var cell := artifacts[i]
+        cell.text = ARTIFACT_NAMES[i]+"   %d / 3" % stacks+"\n"+artifact_effect(i,maxi(1,stacks))
+        cell.add_theme_color_override("font_color",tint)
+        cell.add_theme_stylebox_override("normal",box(Color("1d2b33") if stacks else Color("171d21"),tint if stacks else Color("36434b"),1))
 
 func select_slot(slot: int) -> void:
     last_slot = slot
@@ -267,7 +295,7 @@ func move_focus(direction: Vector2i) -> void:
     var nodes := choices.duplicate() if picker.visible else slots.duplicate()
     if talents.visible: nodes = talents.navigation.duplicate()
     elif picker.visible: nodes.append(back)
-    elif home: nodes.append_array([talent_button,go])
+    elif home: nodes.append_array([talent_button,map_button,go])
     nodes.append(close_button)
     var score := INF
     var best: Button

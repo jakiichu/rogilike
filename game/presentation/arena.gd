@@ -14,6 +14,7 @@ var arms := Node3D.new()
 var held := {}
 var hero := preload("res://infrastructure/runner.gd").new()
 var trial := preload("res://presentation/trial.gd").new()
+var base_floor := StaticBody3D.new()
 var course := StaticBody3D.new()
 var combat_border := Node3D.new()
 var training := false
@@ -115,7 +116,7 @@ func scenery() -> void:
                     border.append([axis*side*20+along*i,Vector3.ONE*0.02+along*2+axis*0.25,"ffc337"])
     add_child(combat_border)
     place(combat_border,model(border))
-    place(self,model(parts))
+    place(base_floor,model(parts))
 
 func block(parent: StaticBody3D, center: Vector3, size: Vector3) -> void:
     var collider := CollisionShape3D.new()
@@ -142,9 +143,8 @@ func ramp(start: Vector3, end: Vector3, width: float) -> void:
     course.get_child(-1).transform = Transform3D(basis,center)
 
 func build_course() -> void:
-    var floor_body := StaticBody3D.new()
-    add_child(floor_body)
-    block(floor_body,Vector3(0,-0.5,0),Vector3(150,1,150))
+    add_child(base_floor)
+    block(base_floor,Vector3(0,-0.5,0),Vector3(150,1,150))
     add_child(course)
     var parts := []
     # Stepped route ahead, wall-jump alley on the left, dash gaps on the right.
@@ -330,7 +330,7 @@ func _ready() -> void:
         open_workshop()
         return
     if start_in_garage and not (bench or capture or args.has("training")):
-        garage.enter(true)
+        garage.enter(garage.requested_seed<0,garage.requested_seed)
         return
     if bench:
         DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)

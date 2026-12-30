@@ -78,7 +78,8 @@ pub struct Kit {
     pub gun: Gun,
     pub bare_head: bool,
     pub belt: Belt,
-    pub artifacts: u32,
+    pub explosions: Vec<(f32, f32)>,
+    pub artifacts: super::artifacts::Artifacts,
     pub shield: u32,
     pub attack_delay: u32,
     pub charge: u32,
@@ -100,7 +101,7 @@ impl Kit {
         weapon.damage = weapon.damage
             * (100
                 + self.talents.damage_percent(weapon.melee())
-                + 10 * self.artifacts as i32
+                + self.artifacts.bonus()
                 + if self.belt.active[1] > 0 { 30 } else { 0 })
             / 100;
         if self.belt.active[2] > 0 {
@@ -171,7 +172,7 @@ mod tests {
         let mut kit = Kit::default();
         assert_eq!(kit.weapon().bounces, 1);
         kit.bare_head = true;
-        kit.artifacts = 2;
+        kit.artifacts.stacks[super::super::artifacts::GEAR] = 2;
         assert_eq!((kit.weapon().damage, kit.weapon().bounces), (62, 0));
         let mut hp = 100;
         kit.belt.drink(1, &mut hp, 100);
