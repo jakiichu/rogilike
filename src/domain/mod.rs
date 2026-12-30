@@ -7,6 +7,7 @@ pub mod player;
 pub mod progression;
 mod reinforcements;
 pub mod route;
+pub mod sites;
 pub mod weapon;
 pub const HZ: u32 = 60;
 

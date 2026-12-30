@@ -46,11 +46,14 @@ func run() -> void:
             scene.cam.reset_physics_interpolation()
             await RenderingServer.frame_post_draw
             root.get_texture().get_image().save_png("/tmp/district-overview.png")
+    var points = g.sim.sites()
+    check(points.size()==11,"district sites")
     var plan = g.yard.layout
     var e := InputEventKey.new()
     e.physical_keycode = KEY_F10
     e.pressed = true
     root.push_input(e)
+    check(g.sim.sites()==points,"seed repeats site layout")
     check(g.yard.layout==plan and g.frame.kills==0,"repeat seed")
     for j in 160:
         await physics_frame

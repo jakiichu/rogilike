@@ -26,6 +26,20 @@ impl GarageSim {
         vdict! {"centers":centers,"kinds":kinds,"links":links,"pads":pads,"exit":m.exit as i32,"half":HALF,"width":WIDTH,"step":STEP}
     }
     #[func]
+    fn sites(&self) -> Array<VarDictionary> {
+        self.game
+            .sites
+            .list
+            .iter()
+            .map(|s| {
+                vdict! {
+                    "at":Vector2::new(s.at[0],s.at[1]),"price":s.kind.price(),
+                    "enemies":s.kind.squad_size() as i32,"stars":s.kind.level(),"reward":s.kind.reward()
+                }
+            })
+            .collect()
+    }
+    #[func]
     fn yard_limit(&self) -> f32 {
         Encounter::YARD_LIMIT
     }
@@ -64,6 +78,27 @@ impl GarageSim {
         let timers: PackedFloat32Array = k.remaining.iter().map(|n| *n as f32 / 60.).collect();
         let variants: PackedByteArray = k.variants.iter().map(|v| u8::from(*v)).collect();
         if !self.game.home {
+            use goblin_sim::domain::sites::State;
+            let sites = &self.game.sites;
+            frame.set("coins", sites.coins);
+            frame.set("nearby", sites.nearby.map_or(-1, |i| i as i32));
+            let mut progress = vec![0_i32; sites.list.len()];
+            let mut elites = 0_i64;
+            for (i, b) in self.game.view().bots.iter().enumerate() {
+                if let Some(id) = b.event
+                    && b.hp > 0
+                {
+                    progress[id] += 1;
+                    elites |= 1 << i;
+                }
+            }
+            for (i, s) in sites.list.iter().enumerate() {
+                if s.state == State::Done {
+                    progress[i] = -1;
+                }
+            }
+            frame.set("events", PackedInt32Array::from(progress.as_slice()));
+            frame.set("elites", elites);
             let (ticks, pad) = self.game.yard_status();
             frame.set("spawn_seconds", ticks.div_ceil(60));
             frame.set(

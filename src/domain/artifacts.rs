@@ -9,7 +9,6 @@ pub const TURBINE: usize = 4;
 pub const LENS: usize = 5;
 pub const RADIUS: f32 = 4.;
 const CAP: u8 = 3;
-const INTERVAL: usize = 6;
 
 #[derive(Default)]
 pub struct Artifacts {
@@ -27,8 +26,8 @@ impl Artifacts {
         }
     }
 
-    pub fn award(&mut self, before: usize, after: usize) {
-        for _ in before / INTERVAL..after / INTERVAL {
+    pub fn award(&mut self, count: u8) {
+        for _ in 0..count {
             let open = self.stacks.iter().filter(|&&n| n < CAP).count();
             let index = (self.drops.sample() * open as f32) as usize;
             if let Some(stack) = self.stacks.iter_mut().filter(|n| **n < CAP).nth(index) {
@@ -65,13 +64,13 @@ impl Artifacts {
 mod tests {
     use super::*;
     #[test]
-    fn thresholds_multi_kills_and_caps() {
+    fn multiple_rewards_and_caps() {
         let mut a = Artifacts::seeded(15);
-        a.award(0, 5);
+        a.award(0);
         assert_eq!(a.stacks, [0; 6]);
-        a.award(5, 18);
+        a.award(3);
         assert_eq!(a.stacks.iter().sum::<u8>(), 3);
-        a.award(18, 150);
+        a.award(20);
         assert_eq!(a.stacks, [CAP; 6]);
     }
     #[test]
@@ -80,10 +79,10 @@ mod tests {
         let mut b = Artifacts::seeded(33);
         a.stacks[LENS] = 1;
         b.stacks[LENS] = 1;
-        for i in 1..=60 {
+        for _ in 1..=12 {
             a.critical();
-            a.award(i - 1, i);
-            b.award(i - 1, i);
+            a.award(1);
+            b.award(1);
             assert_eq!(a.stacks, b.stacks);
         }
     }

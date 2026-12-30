@@ -159,7 +159,24 @@ func run() -> void:
         g.tick()
         if g.frame.kills>=6: break
     check(g.frame.points==2 and g.store.restore(other) and other.talents().total==2,"six kills award one saved point")
-    check(Array(g.frame.artifacts).reduce(func(a,b): return a+b,0)==1 and g.notice_ticks>0,"automatic artifact and notification")
+    check(g.frame.coins==g.frame.kills*5 and Array(g.frame.artifacts).max()==0,"kills only pay coins")
+    check(g.sites.markers.size()==11,"eleven sites")
+    scene.hero.position = g.sites.markers[0].position+Vector3.BACK*2
+    g.tick()
+    if DisplayServer.get_name()!="headless":
+        scene.cam.follow(scene.hero,0)
+        scene.cam.reset_physics_interpolation()
+        scene.hero.reset_physics_interpolation()
+        await RenderingServer.frame_post_draw
+        root.get_texture().get_image().save_png("/tmp/goblin-chest.png")
+    check(g.frame.nearby==0 and "25" in g.prompt.text,"price prompt")
+    var coins:int = g.frame.coins
+    pad(JOY_BUTTON_Y)
+    g.tick()
+    check(g.frame.coins==coins-25 and not g.sites.markers[0].visible and g.notice_ticks>0,"controller buys artifact")
+    press(KEY_E)
+    g.tick()
+    check(Array(g.frame.artifacts).reduce(func(a,b): return a+b,0)==1,"no second purchase")
     press(KEY_I)
     var artifact: int = g.frame.artifacts.find(1)
     check(artifact>=0 and "1 / 3" in inv.artifacts[artifact].text,"inventory shows artifact stack")
@@ -169,7 +186,12 @@ func run() -> void:
     press(KEY_ESCAPE)
     check(not g.sim.learn(0),"no spending in battle")
     check(g.frame.unlocked and g.frame.kills>=3,"unlock in combat")
+    scene.hero.position = g.sites.markers[8].position+Vector3.BACK*2
+    press(KEY_E)
+    g.tick()
+    check(g.frame.events[8]==4 and g.frame.elites!=0,"keyboard starts siren")
     press(KEY_R)
+    check(g.sites.markers.is_empty(),"return clears sites")
     check(Array(g.frame.artifacts).max()==0 and g.rewards.is_empty(),"return clears artifacts")
     press(KEY_E)
     click(inv.slots[3])

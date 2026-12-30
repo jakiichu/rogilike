@@ -12,6 +12,7 @@ var fixed_yard := preload("res://presentation/foundry_yard.gd").new()
 var yard := fixed_yard
 var map_seed := -1
 var requested_seed := -1
+var sites := preload("res://presentation/run_sites.gd").new()
 var radar := preload("res://presentation/yard_radar.gd").new()
 var sim := GarageSim.new()
 var store := preload("res://infrastructure/talent_store.gd").new()
@@ -46,6 +47,7 @@ func sign_at(point: Vector3, title: String, tint: Color) -> void:
 func build(scene) -> void:
     arena = scene
     arena.add_child(yard)
+    arena.add_child(sites)
     for arg in OS.get_cmdline_user_args():
         if arg.begins_with("seed=") and arg.substr(5).is_valid_int():
             requested_seed = arg.substr(5).to_int() & 0xffffffff
@@ -166,6 +168,7 @@ func build(scene) -> void:
     overlay.hide()
 
 func restore_floor() -> void:
+    sites.reset()
     yard.activate(false)
     if yard!=fixed_yard:
         yard.queue_free()
@@ -197,6 +200,7 @@ func enter(lobby: bool, generation := -1) -> void:
     if not home and yard.pads.is_empty():
         yard.build(arena,sim)
     yard.activate(not home)
+    if not home: sites.build(arena,yard,sim)
     radar.visible = not home
     arena.cam.environment.fog_density = 0.009 if home else 0.003
     arena.fight.yard = null if home else yard
@@ -296,7 +300,8 @@ func command(event: InputEvent) -> bool:
         KEY_SHIFT: buttons |= 1
         KEY_Q: buttons |= 2
         KEY_F: buttons |= 4
-        KEY_TAB: return true
+        KEY_TAB:
+            if not home: buttons |= 8
         KEY_F9: enter(false,randi())
         KEY_F10:
             if map_seed>=0: enter(false,map_seed)
@@ -306,7 +311,8 @@ func command(event: InputEvent) -> bool:
                 inventory.open_talents()
         KEY_I: open_inventory()
         KEY_E:
-            if at_gate(): enter(false)
+            if not home: buttons |= 8
+            elif at_gate(): enter(false)
             else: open_inventory()
         KEY_R: enter(true)
         KEY_C: buttons |= 32
@@ -323,8 +329,14 @@ func tick() -> void:
     var points: int = frame.get("points",0)
     var pos: Vector3 = hero.position
     if not home: pos.y = maxf(0,pos.y-yard.elevation(pos.z,pos.x))
+    var old_events: PackedInt32Array = frame.get("events",PackedInt32Array())
     var old_stacks: PackedByteArray = frame.get("artifacts",PackedByteArray())
     frame = sim.step(pos,hero.dashed_this_tick,buttons)
+    for i in old_events.size():
+        if old_events[i]==0 and frame.events[i]>0:
+            rewards.append("Сирена включена    •    Уничтожь отряд со звёздами")
+        elif old_events[i]>0 and frame.events[i]<0 and frame.hp>0:
+            rewards.append("Отряд уничтожен    •    Артефакты ×%d" % sites.sites[i].reward)
     for i in old_stacks.size():
         var count: int = frame.artifacts[i]
         if count>old_stacks[i]:
@@ -336,6 +348,7 @@ func tick() -> void:
     if frame.has("explosions"):
         for point in frame.explosions: fight.splash(point,frame.blast_radius)
     if not home:
+        sites.refresh(frame)
         yard.launch(hero)
         yard.signal_hatch(frame.hatch,frame.ticks)
         radar.queue_redraw()
@@ -408,7 +421,9 @@ func render() -> void:
             var gate := "E" if pad.enabled else ("E / □" if pad.playstation else "E / X")
             hint = gate+"   Начать выезд     •     I / "+menu+"   Инвентарь"
     elif not arena.fight.finished: hint = "I / "+menu+"   Инвентарь"
-    prompt.text = rewards[0] if notice_ticks else hint
+    if not home and frame.nearby>=0 and not arena.fight.finished:
+        hint = sites.hint(frame,"E / △" if pad.playstation else "E / Y")
+    prompt.text = rewards[0] if notice_ticks and (home or frame.nearby<0) else hint
     prompt.modulate = Color("ffcf78") if notice_ticks else Color.WHITE
     var info := "ГАРАЖ   /   01     •     0   Полигон"
     if not home:
@@ -416,7 +431,8 @@ func render() -> void:
         if frame.spawn_seconds==0: status = "К выходу" if frame.complete else "Добей роботов"
         info = "%s   •   %s   •   Врагов %d" % [yard.sector(arena.hero.position.z,arena.hero.position.x),status,frame.remaining]
         if yard!=fixed_yard: info += "\nSeed %d    •    F9 новая   /   F10 повтор" % map_seed
-        info += "\nУбито %d    •    R / Back   В гараж" % frame.kills
+        info += "\nМонеты   %d    •    Убито %d    •    R / Back   В гараж" % [frame.coins,frame.kills]
+        if sites.active: info += "\nСирены · врагов осталось"+sites.active
     info += "\nАвтоатака     C / "+skill+"   Навык оружия"
     info += "\nОЗ %d    •    %s" % [frame.hp,"Заклёпочник открыт" if frame.unlocked else "До открытия Заклёпочника   %d / 3" % mini(3,frame.kills)]
     info += "\nТаланты   •   %d очк." % frame.free + ("     T   Древо" if home else "     •   В гараже")

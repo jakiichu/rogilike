@@ -29,6 +29,7 @@ var warnings := []
 var labels := []
 var press: MeshInstance3D
 var exit_marker: MeshInstance3D
+var elite := StandardMaterial3D.new()
 var gold := StandardMaterial3D.new()
 var white := StandardMaterial3D.new()
 var message := Label.new()
@@ -61,7 +62,8 @@ func build(robot: Mesh) -> void:
     add_child(effects)
     gold.albedo_color = Color("ffae22")
     white.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    for i in 16:
+    elite.albedo_color = Color("fd4282")
+    for i in 32:
         var body := mesh_node(robot,self)
         robots.append(body)
         warnings.append(ring(Color("ff3524"),self))
@@ -214,17 +216,18 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
         warnings[i].hide()
         if not body.visible: continue
         var heavy := data[k+3]>100
-        body.scale = Vector3.ONE*(1.45 if heavy else 1.0)
+        var summoned := bool(int(state.get("elites",0)) & (1<<i))
+        body.scale = Vector3.ONE*(2.0 if summoned and data[k+3]>=800 else (1.45 if heavy else 1.0))
         body.position = Vector3(data[k],yard.elevation(data[k+1],data[k]) if yard else 0,data[k+1])
         var dir: Vector3 = hero.position-body.position
         body.rotation.y = atan2(dir.x,dir.z)
         if fresh: body.reset_physics_interpolation()
         var interceptor := data[k+7]>0
-        body.material_override = white if data[k+6]>0 else (gold if interceptor else null)
+        body.material_override = white if data[k+6]>0 else (elite if summoned else (gold if interceptor else null))
         if not heavy and dir.length_squared()<12.25 and soonest>20:
             danger = "Контакт  %s    •    Прыжок или рывок" % bearing(-dir,yaw)
             soonest = 20
-        labels[i].text = str(int(data[k+2]))
+        labels[i].text = ("★ " if summoned else "")+str(int(data[k+2]))
         labels[i].modulate = Color("ffcb62" if heavy else "ffffff")
         if data[k+4]>0:
             if data[k+4]<soonest and dir.slide(Vector3.UP).length()<data[k+5]+0.6:
@@ -270,6 +273,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
     message.text = "ОЗ %d    /    %s    /    Группа %d из 3    /    Осталось %d" % [state.hp,gun,state.group,state.remaining]
     if raid:
         message.text = "ОЗ %d    /    Этаж %d из 3    /    Осталось %d    /    К лифту после зачистки" % [state.hp,raid.floor_index()+1,state.remaining]
+    exit_marker.visible = state.complete
     banner.text = danger
     if not coop and state.hp<=0:
         finished = true

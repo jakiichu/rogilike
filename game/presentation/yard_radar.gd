@@ -11,12 +11,13 @@ func _draw() -> void:
     yard.draw_map(self,scale_map)
     for pad in yard.pads:
         draw_circle(pad*scale_map,1.6,Color("798d9b"))
+    garage.sites.draw_map(self,scale_map)
     if garage.frame.hatch!=Vector2.ZERO:
         draw_arc(garage.frame.hatch*scale_map,6,0,TAU,20,Color("ffce40"),2)
     var data: PackedFloat32Array = garage.frame.robots
     for i in range(0,data.size(),8):
         if data[i+2]>0:
-            draw_circle(Vector2(data[i],data[i+1])*scale_map,4 if data[i+3]>100 else 3,Color("ff6558"))
+            draw_circle(Vector2(data[i],data[i+1])*scale_map,4 if data[i+3]>100 else 3,Color("ff65d5") if garage.frame.elites & (1<<int(i/8)) else Color("ff6558"))
     if garage.frame.complete: draw_circle(Vector2(yard.destination.x,yard.destination.z)*scale_map,5,Color("50ffc0"))
     var point := Vector2(hero.position.x,hero.position.z)*scale_map
     var forward := Vector2.UP.rotated(-garage.arena.cam.yaw)

@@ -42,8 +42,8 @@
 <g id="section-5"><rect x="62" y="889" width="726" height="318" rx="14" fill="#24303a"/>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="92" y="943" fill="#73e8c0">05</text>
 <text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="150" y="944" fill="#ffca73">Артефакты и таланты</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="993" fill="#edf5ff">За каждые 6 убийств выпадает случайный артефакт.</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1023" fill="#edf5ff">Можно собрать до трёх копий каждого вида.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="993" fill="#edf5ff">За робота дают 5 монет. Артефакты дают сундуки</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1023" fill="#edf5ff">и сирены. Можно собрать до трёх копий каждого.</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1053" fill="#edf5ff">После выезда они пропадают. За 6, 16 и 32</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1083" fill="#edf5ff">убийства получаешь по очку талантов (T). Зелье</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1113" fill="#edf5ff">действует секунды, таланты остаются навсегда.</text>

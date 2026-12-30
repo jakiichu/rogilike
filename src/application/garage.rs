@@ -2,6 +2,7 @@ use super::combat::{Combat, CombatInput, CombatView};
 use crate::domain::{
     encounter::Encounter,
     kit::{BOOTS, CHEST, Kit, PANTS, WEAPON},
+    sites::{COINS_PER_KILL, Kind, Sites, State, USE},
     talents::{self, Profile},
     weapon::{Gun, Weapon},
 };
@@ -9,6 +10,7 @@ use crate::domain::{
 pub struct Garage {
     profile: Profile,
     pub combat: Combat,
+    pub sites: Sites,
     pub home: bool,
     pub unlocked: bool,
     pub dash: f32,
@@ -18,6 +20,7 @@ impl Default for Garage {
     fn default() -> Self {
         let mut g = Self {
             profile: Profile::default(),
+            sites: Sites::default(),
             combat: Combat::arena(false),
             home: true,
             unlocked: false,
@@ -55,6 +58,11 @@ impl Garage {
         encounter.players[0].equip(kit.weapon());
         encounter.players[0].kit = Some(kit);
         self.combat = Combat(encounter, vec![]);
+        self.sites = if home {
+            Sites::default()
+        } else {
+            Sites::generate(seed, None)
+        };
         self.home = home;
         self.dash = 0.;
         self.pulse = 0.;
@@ -62,6 +70,7 @@ impl Garage {
     pub fn explore(&mut self, seed: u64) -> &crate::domain::district::District {
         self.enter_seeded(false, seed);
         self.combat.0.generate_district(seed);
+        self.sites = Sites::generate(seed, self.combat.0.district());
         self.combat.0.district().unwrap()
     }
     pub fn profile(&self) -> Profile {
@@ -138,6 +147,24 @@ impl Garage {
         if p.hp <= 0 {
             return;
         }
+        if !self.home {
+            self.sites.focus(input.position);
+            if buttons & USE != 0
+                && let Some((id, kind)) = self.sites.interact()
+            {
+                if let Kind::Siren(level) = kind {
+                    self.combat.0.summon(id, level, self.sites.list[id].at);
+                } else {
+                    self.combat.0.players[0]
+                        .kit
+                        .as_mut()
+                        .unwrap()
+                        .artifacts
+                        .award(kind.reward());
+                }
+            }
+        }
+        let p = &mut self.combat.0.players[0];
         let k = p.kit.as_mut().unwrap();
         k.tick();
         for i in 0..4 {
@@ -190,7 +217,22 @@ impl Garage {
                     kit.talents.max_hp(),
                     &mut kit.remaining,
                 );
-                kit.artifacts.award(previous, kills);
+                self.sites.coins += (kills - previous) as u32 * COINS_PER_KILL;
+                for (id, site) in self.sites.list.iter_mut().enumerate() {
+                    if site.state == State::Active
+                        && !self
+                            .combat
+                            .0
+                            .bots
+                            .iter()
+                            .any(|b| b.hp > 0 && b.event == Some(id))
+                    {
+                        site.state = State::Done;
+                        if player.hp > 0 {
+                            kit.artifacts.award(site.kind.reward());
+                        }
+                    }
+                }
             }
         }
     }
@@ -206,6 +248,100 @@ impl Garage {
 mod tests {
     use super::*;
 
+    #[test]
+    fn purchases_validate_money_range_and_reset() {
+        let mut game = Garage::default();
+        game.explore(1234);
+        let [x, z] = game.sites.list[6].at;
+        let mut input = CombatInput {
+            position: [x, 0., z],
+            dashing: true,
+            slam: None,
+        };
+        game.sites.coins = 49;
+        game.advance(input, USE);
+        assert_eq!(game.sites.coins, 49);
+        assert_eq!(game.sites.list[6].state, State::Ready);
+        game.sites.coins = 100;
+        input.position[1] = 3.;
+        game.advance(input, USE);
+        assert_eq!(game.sites.coins, 100);
+        input.position[1] = 0.;
+        game.advance(input, USE);
+        game.advance(input, USE);
+        assert_eq!(game.sites.coins, 50);
+        assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 2);
+        game.enter(true);
+        assert_eq!(game.sites, Sites::default());
+    }
+
+    #[test]
+    fn optional_siren_reopens_cleared_encounter() {
+        let mut game = Garage::default();
+        game.enter(false);
+        game.combat.0.ticks = 3600;
+        let mut input = CombatInput {
+            slam: Some((200., 1500)),
+            ..Default::default()
+        };
+        game.advance(input, 0);
+        assert!(game.view().complete);
+        let [x, z] = game.sites.list[10].at;
+        input.position = [x, 0., z];
+        input.slam = None;
+        game.advance(input, USE);
+        assert!(!game.view().complete);
+        assert_eq!(game.view().remaining, 5);
+        input.slam = Some((200., 1500));
+        game.advance(input, 0);
+        assert!(game.view().complete);
+        assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 3);
+    }
+    #[test]
+    fn separate_sirens_survive_timer_and_pay_once() {
+        let mut game = Garage::default();
+        game.explore(231);
+        let mut input = CombatInput {
+            dashing: true,
+            ..Default::default()
+        };
+        for id in 8..11 {
+            let [x, z] = game.sites.list[id].at;
+            input.position = [x, 0., z];
+            game.advance(input, USE);
+            game.advance(input, USE);
+        }
+        assert_eq!(game.view().remaining, 20);
+        for _ in 0..100 {
+            game.advance(input, 0);
+        }
+        assert!(game.view().remaining > 20);
+        assert!(game.view().bots.len() <= 32);
+        game.combat.0.ticks = 3600;
+        for (id, rewards) in [(9, 2), (8, 3), (10, 6)] {
+            // Clear exactly this squad using a small slam on each of its members.
+            for _ in 0..game.sites.list[id].kind.squad_size() {
+                let Some(b) = game
+                    .view()
+                    .bots
+                    .iter()
+                    .find(|b| b.hp > 0 && b.event == Some(id))
+                else {
+                    break;
+                };
+                let (x, z) = b.location();
+                input.position = [x, 0., z];
+                input.slam = Some((0.7, 1000));
+                game.advance(input, 0);
+            }
+            assert_eq!(game.sites.list[id].state, State::Done);
+            assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), rewards);
+        }
+        input.slam = Some((200., 1000));
+        game.advance(input, 0);
+        assert!(game.view().complete);
+        assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 6);
+    }
     #[test]
     fn yard_moving_player_can_finish_and_keep_three_points() {
         let mut game = Garage::default();
@@ -239,10 +375,8 @@ mod tests {
         println!("Moving player, cumulative arrivals: {totals:?}");
         assert!(game.view().complete);
         assert!(game.view().kills >= 32);
-        assert_eq!(
-            game.kit().artifacts.stacks.iter().sum::<u8>() as usize,
-            game.view().kills / 6
-        );
+        assert_eq!(game.kit().artifacts.stacks, [0; 6]);
+        assert_eq!(game.sites.coins, game.view().kills as u32 * 5);
         game.enter(true);
         assert_eq!(game.kit().artifacts.stacks, [0; 6]);
         assert_eq!(game.profile().total(), 4);

@@ -223,7 +223,7 @@ func refresh(frame: Dictionary) -> void:
             slots[i].tooltip_text = item(i,id)
         else:
             slots[i].tooltip_text = DIR[i-5]+"  "+POTIONS[id]
-    artifact_title.text = "АРТЕФАКТЫ  /  КАЖДЫЕ 6 УБИЙСТВ  •  ДО КОНЦА ВЫЕЗДА" if home else "АРТЕФАКТЫ  /  УБИЙСТВ ДО НАГРАДЫ   %d   •   СЕРЫЕ ЕЩЁ НЕ ПОЛУЧЕНЫ" % (6-frame.kills%6)
+    artifact_title.text = "АРТЕФАКТЫ  /  СУНДУКИ И СИРЕНЫ  •  ДО КОНЦА ВЫЕЗДА" if home else "АРТЕФАКТЫ  /  МОНЕТЫ   %d   •   СЕРЫЕ ЕЩЁ НЕ ПОЛУЧЕНЫ" % frame.coins
     if not home and (frame.complete or frame.hp<=0): artifact_title.text = "АРТЕФАКТЫ  /  ИТОГ ВЫЕЗДА"
     for i in 6:
         var stacks: int = frame.artifacts[i]

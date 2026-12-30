@@ -33,6 +33,7 @@ pub struct Bot {
     recovery: u32,
     pub flash: u32,
     just_killed: bool,
+    pub event: Option<usize>,
 }
 impl Bot {
     fn new(pos: Pos, heavy: bool) -> Self {
@@ -46,6 +47,7 @@ impl Bot {
             recovery: 0,
             flash: 0,
             just_killed: false,
+            event: None,
         }
     }
     pub fn location(&self) -> (f32, f32) {
@@ -159,11 +161,45 @@ impl Encounter {
                 self.group > 1 && index.is_multiple_of(5),
             );
             bot.interceptor = bot.max_hp == 100 && index % 2 == 1;
-            if let Some(slot) = self.bots.iter_mut().find(|b| b.hp == 0) {
-                *slot = bot;
-            } else {
-                self.bots.push(bot);
-            }
+            self.insert_bot(bot);
+        }
+    }
+    pub(crate) fn summon(&mut self, id: usize, level: u8, at: [f32; 2]) {
+        let origin = Pos { x: at[0], y: at[1] };
+        let mut pads: Vec<_> = if let Some(map) = self.district() {
+            map.pads.clone()
+        } else {
+            Self::yard_pads().collect()
+        };
+        let dist = |p: &[f32; 2]| (p[0] - origin.x).powi(2) + (p[1] - origin.y).powi(2);
+        pads.retain(|p| dist(p) >= 100.);
+        pads.sort_by(|a, b| dist(a).total_cmp(&dist(b)));
+        let count = super::sites::Kind::Siren(level).squad_size();
+        for i in 0..count {
+            let [x, y] = pads[i / 2];
+            let mut bot = Bot::new(
+                Pos {
+                    x: x + if i % 2 == 0 { -1. } else { 1. },
+                    y,
+                },
+                true,
+            );
+            bot.max_hp = match (level, i) {
+                (3, 0) => 800,
+                (2, 0) => 300,
+                _ => 150,
+            };
+            bot.hp = bot.max_hp;
+            bot.event = Some(id);
+            bot.interceptor = bot.max_hp == 150;
+            self.insert_bot(bot);
+        }
+    }
+    fn insert_bot(&mut self, bot: Bot) {
+        if let Some(slot) = self.bots.iter_mut().find(|b| b.hp == 0) {
+            *slot = bot;
+        } else {
+            self.bots.push(bot);
         }
     }
     fn spawn(&mut self, inputs: &[CombatInput]) {
@@ -389,7 +425,11 @@ impl Encounter {
         }
         if self.yard.is_some() {
             self.group = Reinforcements::phase(self.ticks) + 1;
-            let alive = self.remaining();
+            let alive = self
+                .bots
+                .iter()
+                .filter(|b| b.hp > 0 && b.event.is_none())
+                .count();
             if let Some(pad) = self
                 .yard
                 .as_mut()
