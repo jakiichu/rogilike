@@ -48,13 +48,13 @@ impl Garage {
     pub fn kit(&self) -> &Kit {
         self.combat.0.players[0].kit.as_ref().unwrap()
     }
-    pub fn change(&mut self, slot: usize) -> bool {
-        if !self.home || slot >= 5 || (slot == RANGED && !self.unlocked) {
+    pub fn equip(&mut self, slot: usize, alternate: bool) -> bool {
+        if !self.home || slot >= 5 || (slot == RANGED && alternate && !self.unlocked) {
             return false;
         }
         let p = &mut self.combat.0.players[0];
         let k = p.kit.as_mut().unwrap();
-        k.variants[slot] = !k.variants[slot];
+        k.variants[slot] = alternate;
         if slot >= 3 {
             k.charge = 0;
             k.ranged = slot == RANGED;
@@ -144,7 +144,7 @@ mod tests {
             position: [0., 0., -4.],
             ..Default::default()
         };
-        assert!(garage.change(MELEE));
+        assert!(garage.equip(MELEE, true));
         garage.advance(input, 0);
         garage.advance(input, 16);
         assert_eq!(garage.kit().attack_delay, [64, 9]);
@@ -160,10 +160,14 @@ mod tests {
     #[test]
     fn gear_locks_on_departure_and_heal_cannot_repeat() {
         let mut garage = Garage::default();
-        assert!(!garage.change(RANGED));
-        assert!(garage.change(CHEST));
+        assert!(!garage.equip(RANGED, true));
+        assert!(garage.equip(CHEST, true));
+        assert!(garage.equip(CHEST, true));
+        assert!(garage.kit().variants[CHEST]);
+        assert!(garage.equip(RANGED, false));
+        assert!(!garage.equip(5, false));
         garage.enter(false);
-        assert!(!garage.change(CHEST));
+        assert!(!garage.equip(CHEST, false));
         garage.combat.0.players[0].hp = 30;
         garage.advance(CombatInput::default(), 7);
         garage.advance(CombatInput::default(), 7);

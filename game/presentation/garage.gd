@@ -1,11 +1,13 @@
 extends Node3D
 
-const POINTS := [Vector3(-6,0,-2),Vector3(-6,0,-7),Vector3(-6,0,-12),Vector3(6,0,-3),Vector3(6,0,-10),Vector3(0,0,-15)]
+const RACKS := [Vector3(-6,0,-2),Vector3(-6,0,-7),Vector3(-6,0,-12),Vector3(6,0,-3),Vector3(6,0,-10)]
+const GATE := Vector3(0,0,-15)
 const TITLES := ["БОТИНКИ","ШТАНЫ","НАГРУДНИК","БЛИЖНИЙ БОЙ","ДАЛЬНИЙ БОЙ","В ЦЕХ"]
 const ITEMS := [["Спринт","Турбосапоги"],["Шоковая волна","Подрыв"],["Барьер","Аптечка"],["Палка","Кувалда"],["Автомат","Заклёпочник"]]
 const SKILLS := ["Круговой удар","Землетрясение","Мощный выстрел","Разрывной болт"]
 const INFO := [["Рывок • 0,65 с","Длинный рывок • 1,8 с"],["100 урона / 7 м","210 урона / 4 м"],["Защита на 2 с","+40 ОЗ"],["52 урона • 3,2 м","110 + взрыв • 3,6 м"],["35 за пулю • 15 м","110 за выстрел • 15 м"]]
 const COLORS := ["5be3ff","a6e64a","ff9571","ffbe44","ffbe44","47ffbd"]
+var inventory := preload("res://presentation/inventory.gd").new()
 var sim := GarageSim.new()
 var arena
 var active := false
@@ -51,14 +53,9 @@ func build(scene) -> void:
         for x in [4.5,8.5]:
             shell.append([Vector3(side*x,2.6,-16.8),Vector3(0.45,5.2,0.6),"182635"])
             shell.append([Vector3(side*x,3.8,-16.45),Vector3(0.27,1.3,0.12),"ffb03d"])
-    for i in POINTS.size():
-        var pos: Vector3 = POINTS[i]
-        var color := Color(COLORS[i])
-        var ring = arena.fight.ring(color,self)
-        ring.scale = Vector3(2.35,1,2.35)
-        ring.position = pos+Vector3.UP*0.08
-        sign_at(pos+Vector3.UP*2.6,TITLES[i],color)
-        if i==5: continue
+    sign_at(GATE+Vector3.UP*2.6,"В ЦЕХ",Color("47ffbd"))
+    for i in RACKS.size():
+        var pos: Vector3 = RACKS[i]
         var side := signf(pos.x)
         var rack := pos+Vector3.RIGHT*side*1.95
         arena.block(walls,rack+Vector3.UP*1.35,Vector3(1.05,2.7,3.35))
@@ -102,6 +99,13 @@ func build(scene) -> void:
     prompt.add_theme_font_size_override("font_size",21)
     prompt.add_theme_constant_override("outline_size",8)
     overlay.add_child(prompt)
+    overlay.add_child(inventory)
+    inventory.build(self)
+    inventory.equipped.connect(equip)
+    inventory.dismissed.connect(inventory.close)
+    inventory.depart.connect(func():
+        inventory.close()
+        enter(false))
     bubble.mesh = SphereMesh.new()
     bubble.scale = Vector3.ONE*2.6
     bubble.position.y = 1
@@ -166,16 +170,23 @@ func leave() -> void:
     bubble.hide()
     arena.fight.message.get_parent().get_parent().show()
 
-func nearby() -> int:
-    if home:
-        for i in POINTS.size():
-            if arena.hero.position.distance_to(POINTS[i])<2.35: return i
-    return -1
+func at_gate() -> bool:
+    return home and arena.hero.position.distance_to(GATE)<2.35
 
-func interact() -> void:
-    var station := nearby()
-    if station==5: enter(false)
-    elif station>=0: sim.change(station)
+func equip(slot: int, variant: int) -> void:
+    if sim.equip(slot,variant==1):
+        frame.variants[slot] = variant
+        if slot>=3:
+            frame.gun = (slot-3)*2+variant
+            frame.charge = 0
+            if arena.fight.swing: arena.fight.swing.kill()
+            arena.arms.rotation = Vector3.ZERO
+        inventory.refresh(frame)
+        render()
+
+func open_inventory() -> void:
+    buttons = 0
+    inventory.open(self)
 
 func command(event: InputEvent) -> bool:
     if not event.is_pressed() or event.is_echo(): return false
@@ -184,16 +195,18 @@ func command(event: InputEvent) -> bool:
     if event is InputEventKey:
         key = event.physical_keycode if event.physical_keycode else event.keycode
         if pad.desktop:
-            key = {KEY_PAGEUP:KEY_E if nearby()>=0 else KEY_C,KEY_PAGEDOWN:KEY_TAB,KEY_ENTER:KEY_F,KEY_SPACE:KEY_Q,KEY_ALT:KEY_SHIFT}.get(key,key)
+            key = {KEY_PAGEUP:KEY_I if home else KEY_C,KEY_PAGEDOWN:KEY_TAB,KEY_ENTER:KEY_F,KEY_SPACE:KEY_Q,KEY_ALT:KEY_SHIFT}.get(key,key)
     elif event is InputEventJoypadButton:
         var grips: bool = pad.enabled and not pad.desktop
         var map := {JOY_BUTTON_RIGHT_SHOULDER:KEY_SHIFT,JOY_BUTTON_B:KEY_Q,JOY_BUTTON_Y:KEY_TAB,JOY_BUTTON_BACK:KEY_R}
-        map[JOY_BUTTON_START if grips else JOY_BUTTON_X] = KEY_E
+        map[JOY_BUTTON_START] = KEY_I
         map[JOY_BUTTON_RIGHT_STICK if grips else JOY_BUTTON_A] = KEY_F
         map[JOY_BUTTON_LEFT_STICK if grips else JOY_BUTTON_RIGHT_STICK] = KEY_C
         if grips: map[JOY_BUTTON_X] = KEY_SHIFT
-        elif nearby()<0: map[JOY_BUTTON_X] = KEY_C
+        else: map[JOY_BUTTON_X] = KEY_E if at_gate() else KEY_C
         key = map.get(event.button_index,-1)
+    elif pad.desktop and event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_MIDDLE:
+        key = KEY_C if home else KEY_I
     elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
         Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
         return true
@@ -202,7 +215,10 @@ func command(event: InputEvent) -> bool:
         KEY_Q: buttons |= 2
         KEY_F: buttons |= 4
         KEY_TAB: buttons |= 16
-        KEY_E: interact()
+        KEY_I: open_inventory()
+        KEY_E:
+            if at_gate(): enter(false)
+            else: open_inventory()
         KEY_R: enter(true)
         KEY_C: buttons |= 32
         _: return false
@@ -258,11 +274,11 @@ func tick() -> void:
 func render() -> void:
     var pad = arena.controller
     var grips: bool = pad.enabled and not pad.desktop
-    var skill := "L3" if grips else ("X" if pad.desktop else "R3")
+    var skill := "L3" if grips else "R3"
+    if pad.desktop: skill = "Л. пад" if home else "X"
     var keys := ["RB","B","A",skill,skill]
     if grips: keys[2] = "R3"
     if pad.playstation: keys = ["R1","○","×",skill,skill]
-    var use := "Start" if grips else ("□" if pad.playstation else "X")
     var swap := "△" if pad.playstation else "Y"
     var current := 3 if frame.gun<2 else 4
     for i in 5:
@@ -277,15 +293,15 @@ func render() -> void:
         if i>=3: title = SKILLS[(i-3)*2+frame.variants[i]]
         cards[i].text = action+"    "+label+"\n"+title+"\n"+status
         cards[i].self_modulate = Color("83ffdc") if i==current else Color.WHITE
-    var station := nearby()
+    var menu := "Options" if pad.playstation else "Start"
+    if pad.desktop: menu = "X" if home else "Л. пад"
     prompt.text = ""
-    if arena.fight.finished: prompt.text = ""
-    elif station==5: prompt.text = "E / "+use+"    Начать выезд"
-    elif station>=0:
-        var next: int = 1-frame.variants[station]
-        prompt.text = "E / %s    Надеть • %s    —    %s" % [use,ITEMS[station][next],INFO[station][next]]
-        if station==4 and not frame.unlocked: prompt.text = "Заклёпочник закрыт • уничтожь 3 роботов за выезд"
-    elif home: prompt.text = "Подойди к стойке    •    E / "+use+"   Сменить     •     Tab / "+swap+"   Сменить оружие"
+    if home:
+        prompt.text = "I / "+menu+"   Инвентарь     •     Tab / "+swap+"   Сменить оружие"
+        if at_gate():
+            var gate := "E" if pad.enabled else ("E / □" if pad.playstation else "E / X")
+            prompt.text = gate+"   Начать выезд     •     I / "+menu+"   Инвентарь"
+    elif not arena.fight.finished: prompt.text = "I / "+menu+"   Инвентарь"
     arena.hud.text = ("ГАРАЖ   /   01     •     0   Полигон" if home else "ЦЕХ    •    %d / 32    •    R / Back   В гараж" % frame.kills)
     arena.hud.text += "\nАвтоатака     C / "+skill+"   Навык оружия"
     arena.hud.text += "\nОЗ %d    •    %s" % [frame.hp,"Заклёпочник открыт" if frame.unlocked else "До открытия Заклёпочника   %d / 3" % mini(3,frame.kills)]

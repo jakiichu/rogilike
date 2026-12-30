@@ -15,8 +15,8 @@ impl GarageSim {
         self.game.enter(home);
     }
     #[func]
-    fn change(&mut self, slot: i32) -> bool {
-        self.game.change(slot as usize)
+    fn equip(&mut self, slot: i32, alternate: bool) -> bool {
+        self.game.equip(slot as usize, alternate)
     }
     #[func]
     fn step(&mut self, pos: Vector3, dash: bool, buttons: i32) -> VarDictionary {

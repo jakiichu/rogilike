@@ -413,6 +413,9 @@ func retry_gate() -> void:
     cam.reset_physics_interpolation()
 
 func _input(event: InputEvent) -> void:
+    if garage.inventory.visible:
+        if garage.inventory.command(event): get_viewport().set_input_as_handled()
+        return
     controller.observe(event)
     if not coop and not workshop.visible and not raiding and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_8 and not (bench or capture):
         garage.enter(true)
@@ -442,7 +445,7 @@ func _input(event: InputEvent) -> void:
         fight.sim.choose(0,serial,choice)
 
 func _unhandled_input(event: InputEvent) -> void:
-    if workshop.visible: return
+    if workshop.visible or garage.inventory.visible: return
     if garage.active:
         if event is InputEventKey and event.pressed and event.physical_keycode in [KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7]:
             garage.leave()
@@ -540,7 +543,7 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_SHIFT: hero.wants_dash = true
 
 func _physics_process(dt: float) -> void:
-    if workshop.visible: return
+    if workshop.visible or garage.inventory.visible: return
     if playing and fight.finished: return
     var was_enabled := controller.enabled
     controller.refresh()
