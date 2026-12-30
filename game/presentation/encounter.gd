@@ -5,6 +5,10 @@ const STRIDE := 8
 var raid: Workshop
 var arms: Node3D
 var swing: Tween
+const KINDS := ["stick","hammer","ratchet","riveter"]
+const GUNS := ["Палка","Кувалда","Трещотка","Заклёпочник"]
+var held := {}
+var stations := []
 var melee := false
 var sim: Skirmish
 var upgraded := false
@@ -95,6 +99,27 @@ func build(robot: Mesh) -> void:
     banner.add_theme_constant_override("outline_size",7)
     add_child(banner)
     add_child(levels)
+    for point in sim.stations():
+        var color := Color("ffbd51") if stations.size()<2 else Color("57f5d1")
+        var station := Node3D.new()
+        add_child(station)
+        station.position = Vector3(point.x,0.07,point.z)
+        ring(color,station).scale = Vector3(point.y,1,point.y)
+        var box := BoxMesh.new()
+        box.size = Vector3(1.6,0.85,0.85) if stations.size()<2 else Vector3.ONE*0.52
+        var item := mesh_node(box,station)
+        item.position.y = box.size.y/2
+        var material := StandardMaterial3D.new()
+        material.albedo_color = color
+        box.material = material
+        var label := Label3D.new()
+        label.modulate = color
+        label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        label.position.y = 1.45
+        label.font_size = 44
+        station.add_child(label)
+        stations.append(station)
+        station.hide()
 
 func reset(active: bool, mods: bool) -> void:
     if swing: swing.kill()
@@ -108,6 +133,7 @@ func reset(active: bool, mods: bool) -> void:
     upgraded = mods
     state = {}
     levels.reset()
+    for station in stations: station.hide()
     if not active: return
     exit_marker.get_child(0).text = "ЛИФТ" if raid else "ВЫХОД"
     if not raid: sim.start(mods)
@@ -158,6 +184,14 @@ func step(hero, radius: float, power: int, yaw := 0.0) -> void:
 func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
     var previous_hp: int = state.get("hp",100)
     state = frame
+    if state.perks.has("slots"):
+        var slots: PackedByteArray = state.perks.slots
+        melee = slots[0]<2
+        arms.get_child(0).mesh = held[KINDS[slots[0]]]
+        for i in stations.size():
+            var station: Node3D = stations[i]
+            station.visible = i<2 or slots[7+i]!=0
+            station.get_child(2).text = ["ЯЩИК","ВЕРСТАК"][i] if i<2 else levels.PARTS[slots[7+i]]
     var danger := ""
     var soonest := 100.0
     var data: PackedFloat32Array = state.robots
@@ -210,9 +244,17 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
     flash.color = Color(1,0.08,0.03,0.34 if state.hp<previous_hp else maxf(0,flash.color.a-0.025))
     hero.dash_period = state.perks.cooldown
     levels.render(state)
+    if state.perks.has("slots") and not levels.site and state.hp>0:
+        var inventory: PackedByteArray = state.perks.slots
+        var carrying := inventory.slice(6,9).count(0)<3
+        var destination: Node3D = stations[1 if carrying else 0]
+        if carrying or inventory[0]==0:
+            var delta_pos: Vector3 = destination.position-hero.position
+            levels.build.text += "\n%s  %s  %d м" % ["Верстак" if carrying else "Ящик",bearing(delta_pos,yaw),roundi(delta_pos.length())]
     hp_bar.max_value = state.perks.max_hp
     hp_bar.value = state.hp
     var gun := "Трещотка + пружина + порох" if upgraded else "Трещотка"
+    if state.perks.has("slots"): gun = GUNS[state.perks.slots[0]]
     message.text = "ОЗ %d    /    %s    /    Группа %d из 3    /    Осталось %d" % [state.hp,gun,state.group,state.remaining]
     if raid:
         message.text = "ОЗ %d    /    Этаж %d из 3    /    Осталось %d    /    К лифту после зачистки" % [state.hp,raid.floor_index()+1,state.remaining]

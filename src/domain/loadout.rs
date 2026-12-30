@@ -35,6 +35,19 @@ impl Default for Loadout {
     }
 }
 impl Loadout {
+    pub fn empty() -> Self {
+        Self {
+            inventory: vec![None; CARRY],
+            gun: Gun::Stick,
+            boots: Boots::Standard,
+        }
+    }
+    pub(super) fn set_gun(&mut self, gun: Gun) {
+        self.gun = gun;
+    }
+    pub(super) fn exchange(&mut self, pocket: usize, drop: &mut Option<Part>) {
+        std::mem::swap(&mut self.inventory[POCKET + pocket], drop);
+    }
     pub fn can_wall_run(&self) -> bool {
         self.boots == Boots::Magnetic
     }

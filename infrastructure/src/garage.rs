@@ -1,0 +1,43 @@
+use super::combat::{input, snapshot};
+use goblin_sim::application::garage::Garage;
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(base=RefCounted,init)]
+struct GarageSim {
+    game: Garage,
+}
+
+#[godot_api]
+impl GarageSim {
+    #[func]
+    fn enter(&mut self, home: bool) {
+        self.game.enter(home);
+    }
+    #[func]
+    fn change(&mut self, slot: i32) -> bool {
+        self.game.change(slot as usize)
+    }
+    #[func]
+    fn step(&mut self, pos: Vector3, dash: bool, buttons: i32) -> VarDictionary {
+        self.game.advance(input(pos, dash, 0., 0), buttons as u8);
+        let k = self.game.kit();
+        let mut frame = snapshot(self.game.view());
+        let timers: PackedFloat32Array = k.remaining.iter().map(|n| *n as f32 / 60.).collect();
+        let variants: PackedByteArray = k.variants.iter().map(|v| u8::from(*v)).collect();
+        frame.set("timers", timers);
+        frame.set("variants", variants);
+        frame.set(
+            "charge",
+            k.charge as f32 / goblin_sim::domain::kit::CHARGE_TICKS as f32,
+        );
+        frame.set("cast", k.cast.is_some());
+        frame.set("target", Vector3::new(k.target.0, 0.8, k.target.1));
+        frame.set("gun", k.weapon().gun as i32);
+        frame.set("shield", k.shield as f32 / 60.);
+        frame.set("unlocked", self.game.unlocked);
+        frame.set("dash_time", self.game.dash);
+        frame.set("pulse", self.game.pulse);
+        frame
+    }
+}

@@ -217,7 +217,7 @@ func simulate(dt: float, wish: Vector3, slide_held := false, jump_held := false,
         grace = 0
         wall_grace = 0
         dashed_this_tick = false
-    dash_left = 0
+        dash_left = 0
     jump_buffer -= dt
     velocity.x = flat.x
     velocity.z = flat.z

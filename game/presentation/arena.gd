@@ -1,5 +1,8 @@
 extends Node3D
 
+@export var start_in_garage := false
+var garage := preload("res://presentation/garage.gd").new()
+
 const PRESETS = [[200,500,false],[1000,3000,false],[1000,3000,true],[5000,10000,true]]
 const Coop = preload("res://presentation/coop.gd")
 var coop: Coop
@@ -255,8 +258,11 @@ func _ready() -> void:
         [Vector3(-0.2,0,-2.32),Vector3(0.16,0.7,0.74),"a3b6ba"],
         [Vector3(1.08,0,-2.32),Vector3(0.16,0.7,0.74),"a3b6ba"]])
     held.ratchet = model([[Vector3(0.64,0,-0.57),Vector3(0.4,0.41,1.43),"e9af31"]])
-    held.riveter = held.ratchet
+    held.riveter = model([[Vector3(0.64,0,-0.75),Vector3(0.36,0.42,1.9),"48889a"],
+        [Vector3(0.64,0,-1.62),Vector3(0.5,0.5,0.28),"ff7731"]])
     place(arms,held.stick)
+    fight.levels.controller = controller
+    fight.held = held
     fight.arms = arms
     batch(bots,model([
         [Vector3(0,0.27,0),Vector3(0.54,0.5,0.48),"192435"],
@@ -302,6 +308,8 @@ func _ready() -> void:
     args.erase("steam-controller")
     args.erase("steam-input")
     args.erase("standard-input")
+    add_child(garage)
+    garage.build(self)
     if not args.is_empty() and args[0] in ["host","join"]:
         coop = Coop.new()
         coop.name = "Coop"
@@ -310,6 +318,9 @@ func _ready() -> void:
         return
     if args.has("craft"):
         open_workshop()
+        return
+    if start_in_garage and not (bench or capture or args.has("training")):
+        garage.enter(true)
         return
     if bench:
         DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -403,10 +414,25 @@ func retry_gate() -> void:
 
 func _input(event: InputEvent) -> void:
     controller.observe(event)
+    if not coop and not workshop.visible and not raiding and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_8 and not (bench or capture):
+        garage.enter(true)
+        get_viewport().set_input_as_handled()
+        return
+    if garage.active:
+        if garage.command(event): get_viewport().set_input_as_handled()
+        return
     if not playing or fight.finished or workshop.visible: return
-    var choice := fight.levels.command(event,fight.state,controller.desktop)
+    var choice := fight.levels.command(event,fight.state)
     if choice<0: return
     get_viewport().set_input_as_handled()
+    if fight.levels.site:
+        var order: Array = fight.levels.order(choice,fight.state.perks)
+        if order.is_empty(): return
+        if coop and not coop.lan.hosting:
+            coop.lan.craft.rpc_id(1,coop.lan.epoch,order[0],order[1],order[2],order[3])
+        else:
+            fight.sim.craft(0,order[0],order[1],order[2],order[3])
+        return
     var serial: int = fight.state.perks.spent
     if coop and not coop.lan.hosting:
         coop.lan.upgrade.rpc_id(1,coop.lan.epoch,serial,choice)
@@ -417,6 +443,11 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
     if workshop.visible: return
+    if garage.active:
+        if event is InputEventKey and event.pressed and event.physical_keycode in [KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7]:
+            garage.leave()
+        elif event is InputEventJoypadButton and event.pressed and event.button_index==JOY_BUTTON_START:
+            garage.leave()
     var mapped := controller.desktop_button(event)
     if mapped>=0:
         var button := InputEventJoypadButton.new()
@@ -532,7 +563,7 @@ func _physics_process(dt: float) -> void:
         var hop := Input.is_physical_key_pressed(KEY_SPACE)
         if controller.desktop:
             if stick.is_zero_approx(): stick = controller.digital_move()
-            hop = hop or ctrl
+            hop = ctrl if garage.active else hop or ctrl
             slide = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
             hop = hop or Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1)
         var trigger := false
@@ -547,17 +578,23 @@ func _physics_process(dt: float) -> void:
             var look := Vector2(Input.get_joy_axis(pad,JOY_AXIS_RIGHT_X),Input.get_joy_axis(pad,JOY_AXIS_RIGHT_Y))
             if look.length()>0.2:
                 cam.orbit(look*Vector2(3,2)*dt)
-        if trigger and not trigger_down: hero.wants_slam = true
+        if not garage.active and trigger and not trigger_down: hero.wants_slam = true
         trigger_down = trigger
         stick = stick.limit_length()
         impact_radius = 0
         var move_dir := stick.rotated(Vector3.UP,cam.yaw)
+        if garage.active and hero.wants_dash:
+            garage.buttons |= 1
+            hero.wants_dash = false
         if coop: coop.tick(dt,move_dir,slide,hop,stick.x,cam.yaw-last_yaw)
         else: hero.simulate(dt,move_dir,slide,hop,stick.x,cam.yaw-last_yaw)
         last_yaw = cam.yaw
         cam.follow(hero,dt)
         hero.visible = cam.arm > 0.85
         if coop: return
+        if garage.active:
+            garage.tick()
+            return
         if playing:
             fight.step(hero,impact_radius,impact_damage,cam.yaw)
             kills = fight.state.kills
@@ -574,7 +611,7 @@ func _physics_process(dt: float) -> void:
     ticks += 1
 
 func _process(_dt: float) -> void:
-    if workshop.visible: return
+    if garage.active or workshop.visible: return
     if coop:
         hud.text = "КООП   /   "+coop.lan.status
         if coop.lan.active:

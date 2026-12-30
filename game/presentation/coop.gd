@@ -28,6 +28,8 @@ func setup(scene, args: PackedStringArray) -> void:
     tag.font_size = 46
     mate.add_child(tag)
     mate.impact.connect(func(radius,damage): mate_slam = Vector2(radius,damage))
+    lan.craft_requested.connect(func(revision,site,choice,target):
+        if not arena.fight.finished: arena.fight.sim.craft(1,revision,site,choice,target))
     lan.upgrade_requested.connect(func(serial,choice):
         if not arena.fight.finished: arena.fight.sim.choose(1,serial,choice))
     lan.started.connect(start)
@@ -151,6 +153,7 @@ func receive(frame: Dictionary) -> void:
 
 func display(frame: Dictionary) -> void:
     var fight = arena.fight
+    mate.visual.get_child(1).mesh = arena.held[fight.KINDS[frame.other_perks.slots[0]]]
     mate.dash_period = frame.other_perks.cooldown
     local_hp = frame.hp
     other_hp = frame.partner_hp
@@ -162,7 +165,7 @@ func display(frame: Dictionary) -> void:
     frame.hits = first if lan.hosting else second
     var origin := mate.position+Vector3.UP
     for hit in (second if lan.hosting else first):
-        fight.trace(origin,hit,frame.splash)
+        fight.trace(origin,hit,frame.other_perks.radius)
         origin = hit
     fight.present(arena.hero,arena.cam.yaw,frame,true)
     fight.finished = frame.ended

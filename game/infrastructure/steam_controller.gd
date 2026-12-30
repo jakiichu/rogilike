@@ -7,6 +7,7 @@ var standard := OS.get_cmdline_user_args().has("standard-input")
 var desktop := false
 var next_scan := 0
 var gamepad_profile := OS.get_cmdline_user_args().has("steam-input")
+var playstation := false
 var device := -1
 var enabled := false
 
@@ -36,6 +37,8 @@ func select(pads: Array[int]) -> void:
             device = id
             break
     if device<0 and not pads.is_empty(): device = pads[0]
+    var pad_name := Input.get_joy_name(device).to_lower() if device>=0 else ""
+    playstation = pad_name.contains("ps5") or pad_name.contains("ps4") or pad_name.contains("dualsense") or pad_name.contains("dualshock")
 
 func observe(event: InputEvent) -> void:
     if not (event is InputEventJoypadButton or event is InputEventJoypadMotion): return

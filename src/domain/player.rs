@@ -3,11 +3,12 @@ use super::{Pos, weapon::Weapon};
 const BURST_INTERVAL: u32 = 9;
 pub const START_HP: i32 = 100;
 
-/// Per-player combat state. The equipment snapshot is fixed for this fight.
+/// Per-player combat state.
 pub struct Player {
     pub hp: i32,
     pub upgrades: super::progression::Upgrades,
     pub weapon: Weapon,
+    pub kit: Option<super::kit::Kit>,
     immunity: u32,
     previous: Pos,
     shot_timer: u32,
@@ -19,11 +20,18 @@ impl Player {
             hp: START_HP,
             upgrades: Default::default(),
             weapon,
+            kit: None,
             immunity: 0,
             previous: Pos::default(),
             shot_timer: 0,
             burst_index: 0,
         }
+    }
+    pub(crate) fn equip(&mut self, weapon: Weapon) {
+        if self.weapon.gun != weapon.gun {
+            self.burst_index = 0;
+        }
+        self.weapon = weapon;
     }
     pub(super) fn advance(&mut self, position: Pos) -> Pos {
         self.immunity = self.immunity.saturating_sub(1);
@@ -32,7 +40,11 @@ impl Player {
         motion
     }
     pub(super) fn take_hit(&mut self, damage: i32, dashing: bool, height: f32) -> bool {
-        if self.immunity > 0 || dashing || height >= 1.1 {
+        if self.kit.as_ref().is_some_and(|k| k.shield > 0)
+            || self.immunity > 0
+            || dashing
+            || height >= 1.1
+        {
             return false;
         }
         self.hp = (self.hp - damage).max(0);
@@ -45,10 +57,19 @@ impl Player {
         self.reset_attack();
     }
     pub(super) fn ready(&mut self, height: f32) -> bool {
+        if let Some(k) = &self.kit {
+            return k.attack_delay[k.attack_index()] == 0
+                && k.charge == 0
+                && (!self.weapon.melee() || height <= 1.5);
+        }
         self.shot_timer = self.shot_timer.saturating_sub(1);
         self.shot_timer == 0 && (!self.weapon.melee() || height <= 1.5)
     }
     pub(super) fn fired(&mut self) {
+        if let Some(k) = &mut self.kit {
+            k.attack_delay[k.attack_index()] = self.weapon.period;
+            return;
+        }
         self.burst_index = (self.burst_index + 1) % self.weapon.burst;
         self.shot_timer = if self.burst_index == 0 {
             self.weapon.period - (self.weapon.burst - 1) * BURST_INTERVAL

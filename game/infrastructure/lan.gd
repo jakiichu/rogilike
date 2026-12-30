@@ -4,6 +4,7 @@ extends Node
 signal started
 signal received(frame: Dictionary)
 signal stopped
+signal craft_requested(revision: int, site: int, choice: int, target: int)
 signal upgrade_requested(serial: int, choice: int)
 const PORT := 24680
 var hosting := false
@@ -89,7 +90,7 @@ func action(round_id: int, taps: int) -> void:
 
 # Keep the 16-robot wave below the ENet MTU. Only the guest needs its own
 # full stat sheet, but both rank sets are useful for inspecting the team.
-const FIELDS := ["power","vitality","dash","spent","max_hp","cooldown"]
+const FIELDS := ["power","vitality","dash","spent","max_hp","cooldown","radius","revision"]
 
 func publish(frame: Dictionary) -> void:
     var packet := frame.duplicate()
@@ -99,6 +100,8 @@ func publish(frame: Dictionary) -> void:
         packet.erase(key)
     for key in ["level","xp","threshold"]: packet.erase(key)
     packet.p = progress
+    packet.erase("splash")
+    packet.s = frame.perks.slots + frame.other_perks.slots
     if frame.ended: result.rpc_id(guest,epoch,packet)
     else: snapshot.rpc_id(guest,epoch,packet)
 
@@ -112,10 +115,13 @@ func unpack(frame: Dictionary) -> void:
     for key in ["perks","other_perks"]:
         var perks := {}
         for field in FIELDS:
-            if field=="cooldown": perks[field] = data[i]
+            if field in ["cooldown","radius"]: perks[field] = data[i]
             else: perks[field] = int(data[i])
             i += 1
+        perks.slots = frame.s.slice(0,14) if key=="perks" else frame.s.slice(14)
         frame[key] = perks
+    frame.erase("s")
+    frame.splash = frame.other_perks.radius
 
 @rpc("authority","call_remote","unreliable_ordered",2)
 func snapshot(round_id: int, frame: Dictionary) -> void:
@@ -133,3 +139,9 @@ func upgrade(round_id: int, serial: int, choice: int) -> void:
     if hosting and active and multiplayer.get_remote_sender_id()==guest and round_id==epoch:
         if serial>=0 and serial<1000 and choice>=0 and choice<3:
             upgrade_requested.emit(serial,choice)
+
+@rpc("any_peer","call_remote","reliable")
+func craft(round_id: int, revision: int, site: int, choice: int, target: int) -> void:
+    if hosting and active and multiplayer.get_remote_sender_id()==guest and round_id==epoch:
+        if revision>=0 and revision<2147483647 and site in range(1,8) and choice in range(3) and target in range(4):
+            craft_requested.emit(revision,site,choice,target)

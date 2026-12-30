@@ -78,6 +78,26 @@ func run() -> void:
         root.push_input(click)
     scene.fight.step(scene.hero,0,0)
     check(scene.fight.state.perks.vitality==1,"left pad scroll and click")
+    scene.hero.restart()
+    scene.hero.position = Vector3(0,0,-4)
+    scene.fight.step(scene.hero,0,0)
+    var desktop_choice := InputEventKey.new()
+    desktop_choice.physical_keycode = KEY_PAGEDOWN
+    desktop_choice.pressed = true
+    root.push_input(desktop_choice)
+    scene.fight.step(scene.hero,0,0)
+    check(scene.fight.state.perks.slots[0]==2 and not scene.upgraded,"desktop Y chooses without switching mode")
+    pad.desktop = false
+    pad.gamepad_profile = true
+    scene.fight.step(scene.hero,0,0)
+    press(JOY_BUTTON_B)
+    press(JOY_BUTTON_B)
+    press(JOY_BUTTON_Y)
+    scene.fight.step(scene.hero,0,0)
+    check(scene.fight.state.perks.slots[0]==3,"Steam Input B cycles and Y selects")
+    press(JOY_BUTTON_A)
+    press(JOY_BUTTON_X)
+    check(scene.hero.jump_buffer>0 and scene.hero.wants_dash,"Steam Input grips remain movement controls at crate")
     pad.standard = true
     pad.next_scan = 0
     pad.refresh()
@@ -85,4 +105,25 @@ func run() -> void:
     pad.select(Input.get_connected_joypads())
     check(not pad.dash_button(JOY_BUTTON_X) and pad.desktop_button(event)==-1,"standard input overrides auto detection")
     check(not pad.jump_button(JOY_BUTTON_A) and pad.jump_button(JOY_BUTTON_LEFT_SHOULDER),"regular controls preserved")
+    scene.hero.restart()
+    scene.hero.position = Vector3(0,0,-4)
+    scene.fight.step(scene.hero,0,0)
+    press(JOY_BUTTON_X)
+    scene.fight.step(scene.hero,0,0)
+    check(scene.fight.state.perks.slots[0]==1,"square selects hammer")
+    for pos in [Vector3(-6,0,-3),Vector3(6,0,-3),Vector3(-7,0,4),Vector3(7,0,4)]:
+        scene.hero.position = pos
+        scene.fight.step(scene.hero,0,0)
+    press(JOY_BUTTON_A)
+    scene.fight.step(scene.hero,0,0)
+    check(scene.fight.state.perks.slots[8]==4 and not scene.hero.jump_buffer,"cross swaps full third pocket")
+    scene.hero.position = Vector3(0,0,5)
+    scene.fight.step(scene.hero,0,0)
+    press(JOY_BUTTON_Y)
+    scene.fight.step(scene.hero,0,0)
+    check(scene.fight.state.perks.slots[2]==2 and not scene.upgraded,"triangle installs powder")
+    scene.hero.position = Vector3.ZERO
+    scene.fight.step(scene.hero,0,0)
+    press(JOY_BUTTON_Y)
+    check(not scene.upgraded and scene.playing,"late triangle never restarts combat")
     quit(1 if failed else 0)

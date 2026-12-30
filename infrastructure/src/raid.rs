@@ -20,7 +20,7 @@ impl IRefCounted for Workshop {
         Self { run: Raid::new(1) }
     }
 }
-fn code(p: Part) -> i32 {
+pub(super) fn code(p: Part) -> i32 {
     let id = match p.kind {
         Kind::Spring => 1,
         Kind::Powder => 2,

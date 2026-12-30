@@ -51,3 +51,5 @@ impl Rng {
         Pos::angle(self.sample() * std::f32::consts::TAU)
     }
 }
+pub mod crafting;
+pub mod kit;

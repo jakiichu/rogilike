@@ -140,7 +140,55 @@ impl Encounter {
     pub fn remaining(&self) -> usize {
         self.bots.iter().filter(|b| b.hp > 0).count()
     }
+    fn weapon_skill(&mut self, index: usize, origin: Pos) -> bool {
+        use super::kit::Skill;
+        let Some(k) = self.players[index].kit.as_mut() else {
+            return false;
+        };
+        let Some(skill) = k.pending.take() else {
+            return false;
+        };
+        let (center, radius, damage) = match skill {
+            Skill::Spin => (origin, 5., 145),
+            Skill::Quake => (origin, 3.8, 280),
+            Skill::PowerShot | Skill::ExplosiveBolt => {
+                let Some(target) = self
+                    .bots
+                    .iter_mut()
+                    .filter(|b| b.hp > 0 && b.pos.minus(origin).len2() <= 22. * 22.)
+                    .min_by(|a, b| {
+                        a.pos
+                            .minus(origin)
+                            .len2()
+                            .total_cmp(&b.pos.minus(origin).len2())
+                    })
+                else {
+                    return false;
+                };
+                if skill == Skill::PowerShot {
+                    target.hurt(420);
+                    (target.pos, 0., 0)
+                } else {
+                    (target.pos, 5., 230)
+                }
+            }
+        };
+        if radius > 0. {
+            for b in &mut self.bots {
+                if b.hp > 0 && b.pos.minus(center).len2() <= radius * radius {
+                    b.hurt(damage);
+                }
+            }
+        }
+        k.activate(k.slot(), skill.cooldown());
+        k.target = (center.x, center.y);
+        k.cast = Some(skill);
+        true
+    }
     fn shoot(&mut self, index: usize, player: Pos, height: f32) {
+        if self.weapon_skill(index, player) {
+            return;
+        }
         let start = self.impacts.len();
         if !self.players[index].ready(height) {
             return;
@@ -182,6 +230,23 @@ impl Encounter {
         if self.impacts.len() > start {
             self.players[index].fired();
         }
+    }
+    pub(crate) fn practice(&mut self, input: CombatInput) {
+        self.impacts.clear();
+        let dummy = &mut self.bots[0];
+        dummy.pos = Pos { x: 0., y: -6. };
+        dummy.max_hp = 1000;
+        if self.ticks == 0 || dummy.hp == 0 {
+            dummy.hp = dummy.max_hp;
+        }
+        self.ticks += 1;
+        dummy.flash = dummy.flash.saturating_sub(1);
+        if let Some((r, damage)) = input.slam
+            && dummy.pos.minus(input.pos()).len2() <= r * r
+        {
+            dummy.hurt(damage);
+        }
+        self.shoot(0, input.pos(), input.position[1]);
     }
     pub fn step(&mut self, position: [f32; 3], dashing: bool, slam: Option<(f32, i32)>) {
         self.tick(&[CombatInput {
@@ -379,6 +444,21 @@ impl Encounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spin_hits_both_sides_and_counts_kills() {
+        use crate::domain::kit::{Kit, MELEE};
+        let mut game = Encounter::configured(Kit::default().weapon(), &[3], false);
+        game.players[0].kit = Some(Kit::default());
+        game.players[0].kit.as_mut().unwrap().skill_input(true);
+        for (bot, x) in game.bots.iter_mut().zip([-4., 4., 7.]) {
+            bot.pos = Pos { x, y: 0. };
+        }
+        game.step([0.; 3], false, None);
+        assert_eq!(game.kills, 2);
+        assert_eq!(game.bots[2].hp, 100);
+        assert_eq!(game.players[0].kit.as_ref().unwrap().remaining[MELEE], 180);
+    }
+
     #[test]
     fn closest_alive_target_and_independent_shots() {
         let mut game = Encounter::duo();

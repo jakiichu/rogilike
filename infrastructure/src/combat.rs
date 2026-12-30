@@ -36,6 +36,24 @@ impl Skirmish {
         self.game.choose(index as usize, serial as u32, choice)
     }
     #[func]
+    fn craft(&mut self, player: i32, revision: i32, site: i32, choice: i32, target: i32) -> bool {
+        self.game.craft(
+            player as usize,
+            revision as u32,
+            site as usize,
+            choice as usize,
+            target as usize,
+        )
+    }
+    #[func]
+    fn stations(&self) -> PackedVector3Array {
+        use goblin_sim::domain::crafting::{RANGE, SITES};
+        SITES
+            .into_iter()
+            .map(|[x, z]| Vector3::new(x, RANGE, z))
+            .collect()
+    }
+    #[func]
     fn start_duo(&mut self) {
         self.game = Combat::duo();
     }
@@ -79,6 +97,23 @@ pub fn snapshot(g: CombatView<'_>) -> VarDictionary {
         hits.push(Vector3::new(x, 0.8, z));
     }
     let perks=g.upgrades.map(|u| vdict!{"power":u.power,"vitality":u.vitality,"dash":u.dash,"spent":u.spent(),"max_hp":u.max_hp(),"cooldown":u.cooldown()});
+    let mut perks = perks;
+    for (sheet, c) in perks.iter_mut().zip(g.crafting) {
+        let w = c.gear.weapon();
+        let mut slots = PackedByteArray::new();
+        slots.push(w.gun as u8);
+        slots.push(c.site as u8);
+        slots.extend(
+            c.gear
+                .inventory()
+                .iter()
+                .chain(&c.drops)
+                .map(|p| p.map_or(0, super::raid::code) as u8),
+        );
+        sheet.set("slots", slots);
+        sheet.set("revision", c.revision);
+        sheet.set("radius", w.radius);
+    }
     let [local, other] = perks;
     vdict! {
         "xp":g.xp.xp,"threshold":g.xp.threshold(),"level":g.xp.earned+1,"perks":local,"other_perks":other,

@@ -19,12 +19,14 @@ func run() -> void:
     var finished_round := 0
     var chosen := false
     var verified := false
+    var crafted := false
+    var requested := false
     var end := Time.get_ticks_msec()+40000
     while Time.get_ticks_msec()<end:
         await physics_frame
         if not duo.lan.active: continue
         if duo.lan.epoch==3 and duo.frame_id>8 and not scene.fight.state.is_empty():
-            if verified and scene.fight.state.level==1 and scene.fight.state.perks.spent==0 and finished_round==2 and dashed and down and revived and scene.kills==0 and duo.local_hp==100 and duo.other_hp==100:
+            if crafted and scene.fight.state.perks.slots[0]==0 and verified and scene.fight.state.level==1 and scene.fight.state.perks.spent==0 and finished_round==2 and dashed and down and revived and scene.kills==0 and duo.local_hp==100 and duo.other_hp==100:
                 print("PASS LAN restart")
                 if host: await create_timer(0.4).timeout
                 quit(0)
@@ -39,6 +41,15 @@ func run() -> void:
             elif down: revived=true
         if duo.lan.epoch==2 and not scene.fight.state.is_empty():
             var state: Dictionary = scene.fight.state
+            if not requested and state.perks.slots[1]==1:
+                requested = true
+                var button := InputEventJoypadButton.new()
+                button.button_index = JOY_BUTTON_Y if host else JOY_BUTTON_A
+                button.pressed = true
+                root.push_input(button)
+            if not crafted and state.perks.slots[0]==(2 if host else 3) and state.other_perks.slots[0]==(3 if host else 2):
+                crafted = true
+                print("PASS independent weapon choices")
             if state.level>1 and not chosen:
                 chosen = true
                 var event := InputEventKey.new()
@@ -62,7 +73,10 @@ func run() -> void:
             continue
         if not host: continue
         if duo.lan.epoch==2:
-            if scene.fight.state.complete:
+            if duo.frame_id<25:
+                scene.hero.position = Vector3(-1,0,-4)
+                duo.mate.position = Vector3(1,0,-4)
+            elif scene.fight.state.complete:
                 scene.hero.position = scene.fight.EXIT+Vector3.LEFT
                 duo.mate.position = scene.fight.EXIT+Vector3.RIGHT
             elif duo.frame_id%26==2:

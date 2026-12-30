@@ -1,0 +1,291 @@
+extends Node3D
+
+const POINTS := [Vector3(-6,0,-2),Vector3(-6,0,-7),Vector3(-6,0,-12),Vector3(6,0,-3),Vector3(6,0,-10),Vector3(0,0,-15)]
+const TITLES := ["БОТИНКИ","ШТАНЫ","НАГРУДНИК","БЛИЖНИЙ БОЙ","ДАЛЬНИЙ БОЙ","В ЦЕХ"]
+const ITEMS := [["Спринт","Турбосапоги"],["Шоковая волна","Подрыв"],["Барьер","Аптечка"],["Палка","Кувалда"],["Автомат","Заклёпочник"]]
+const SKILLS := ["Круговой удар","Землетрясение","Мощный выстрел","Разрывной болт"]
+const INFO := [["Рывок • 0,65 с","Длинный рывок • 1,8 с"],["100 урона / 7 м","210 урона / 4 м"],["Защита на 2 с","+40 ОЗ"],["52 урона • 3,2 м","110 + взрыв • 3,6 м"],["35 за пулю • 15 м","110 за выстрел • 15 м"]]
+const COLORS := ["5be3ff","a6e64a","ff9571","ffbe44","ffbe44","47ffbd"]
+var sim := GarageSim.new()
+var arena
+var active := false
+var home := true
+var buttons := 0
+var skill_swing: Tween
+var frame := {}
+var cards := []
+var prompt := Label.new()
+var overlay := CanvasLayer.new()
+var wearables := []
+var walls := StaticBody3D.new()
+var charge_light := MeshInstance3D.new()
+var bubble := MeshInstance3D.new()
+
+func sign_at(point: Vector3, title: String, tint: Color) -> void:
+    var sign := Label3D.new()
+    sign.text = title
+    sign.modulate = tint
+    sign.position = point
+    sign.font_size = 56
+    sign.outline_size = 12
+    sign.pixel_size = 0.009 if title!="В ЦЕХ" else 0.016
+    sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    add_child(sign)
+
+func build(scene) -> void:
+    arena = scene
+    add_child(walls)
+    walls.collision_layer = 0
+    arena.block(walls,Vector3(0,2,-17.5),Vector3(20,5,0.6))
+    var shell := [[Vector3(0,0.015,-4),Vector3(19.8,0.02,26),"273747"]]
+    for j in range(-16,9,2):
+        shell.append([Vector3(0,0.03,j),Vector3(19.6,0.01,0.035),"536878"])
+    for j in range(12):
+        shell.append([Vector3(0,0.18+j*0.32,-17.08),Vector3(5.2,0.28,0.15),"344c5b"])
+    for j in range(-4,5):
+        shell.append([Vector3(j*0.56,0.05,-16.3),Vector3(0.28,0.035,0.6),"ffb331"])
+    for side in [-1,1]:
+        arena.block(walls,Vector3(side*10,2,-4),Vector3(0.6,5,26))
+        for j in range(3):
+            shell.append([Vector3(side*7,4.35+j*0.32,-17.15),Vector3(6,0.23,0.48),"8b5434"])
+        for x in [4.5,8.5]:
+            shell.append([Vector3(side*x,2.6,-16.8),Vector3(0.45,5.2,0.6),"182635"])
+            shell.append([Vector3(side*x,3.8,-16.45),Vector3(0.27,1.3,0.12),"ffb03d"])
+    for i in POINTS.size():
+        var pos: Vector3 = POINTS[i]
+        var color := Color(COLORS[i])
+        var ring = arena.fight.ring(color,self)
+        ring.scale = Vector3(2.35,1,2.35)
+        ring.position = pos+Vector3.UP*0.08
+        sign_at(pos+Vector3.UP*2.6,TITLES[i],color)
+        if i==5: continue
+        var side := signf(pos.x)
+        var rack := pos+Vector3.RIGHT*side*1.95
+        arena.block(walls,rack+Vector3.UP*1.35,Vector3(1.05,2.7,3.35))
+        shell.append([rack+Vector3.UP*1.35,Vector3(0.7,2.7,3.2),"182635"])
+        for y in [0.18,1.15,2.65]:
+            shell.append([rack+Vector3.UP*y,Vector3(1.05,0.12,3.35),COLORS[i]])
+        for z in [-1,0,1]:
+            shell.append([rack+Vector3(-side*0.38,1.9,z),Vector3(0.26,0.85,0.57),"536678"])
+            shell.append([rack+Vector3(-side*0.53,1.9,z),Vector3(0.12,0.25,0.37),COLORS[i]])
+    for side in [-1,1]:
+        shell.append([Vector3(side*3,2,-17),Vector3(0.6,4,0.8),"ffa336"])
+        shell.append([Vector3(side*2.65,2,-16.9),Vector3(0.13,4,0.6),"47ffbd"])
+        shell.append([Vector3(side*10,2,-4),Vector3(0.6,4,26),"223447"])
+        for z in range(-16,10,4):
+            shell.append([Vector3(side*9.7,2.5,z),Vector3(0.7,5,0.6),"465769"])
+            shell.append([Vector3(side*9.3,3.7,z),Vector3(0.14,0.6,0.7),"ffc442"])
+        for z in range(-14,6,2):
+            shell.append([Vector3(side*2,0.04,z),Vector3(0.11,0.04,1.4),"e0a244"])
+    shell.append([Vector3(0,4.2,-17),Vector3(6.6,0.5,0.8),"ffa336"])
+    shell.append([Vector3(0,2.2,-17.5),Vector3(20,4.4,0.6),"1c2938"])
+    arena.place(self,arena.model(shell))
+    sign_at(Vector3(0,3,-6),"МАНЕКЕН",Color.WHITE)
+    arena.add_child(overlay)
+    for i in 5:
+        var card := Label.new()
+        card.position = Vector2(70+i*230,618)
+        card.size = Vector2(220,84)
+        card.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        card.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+        var style := StyleBoxFlat.new()
+        style.bg_color = Color("101e2af5")
+        style.border_color = Color(COLORS[i])
+        style.border_width_top = 4
+        style.set_corner_radius_all(5)
+        card.add_theme_stylebox_override("normal",style)
+        overlay.add_child(card)
+        cards.append(card)
+    prompt.position = Vector2(0,546)
+    prompt.size.x = 1280
+    prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    prompt.add_theme_font_size_override("font_size",21)
+    prompt.add_theme_constant_override("outline_size",8)
+    overlay.add_child(prompt)
+    bubble.mesh = SphereMesh.new()
+    bubble.scale = Vector3.ONE*2.6
+    bubble.position.y = 1
+    var mat := StandardMaterial3D.new()
+    mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    mat.albedo_color = Color("50eaff44")
+    bubble.material_override = mat
+    arena.hero.add_child(bubble)
+    charge_light.mesh = SphereMesh.new()
+    var glow := StandardMaterial3D.new()
+    glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    glow.albedo_color = Color("7dfaff")
+    charge_light.material_override = glow
+    charge_light.position = Vector3(0.64,0,-1.34)
+    arena.arms.add_child(charge_light)
+    charge_light.hide()
+    for slot in 3:
+        var pieces := []
+        for side in [-1,1]:
+            if slot==0:
+                pieces.append([Vector3(side*0.28,0.17,-0.05),Vector3(0.47,0.31,0.72),"367592"])
+                pieces.append([Vector3(side*0.28,0.16,0.32),Vector3(0.32,0.17,0.08),COLORS[slot]])
+            elif slot==1:
+                pieces.append([Vector3(side*0.37,0.48,0),Vector3(0.33,0.33,0.68),"536830"])
+                pieces.append([Vector3(side*0.37,0.5,0.35),Vector3(0.31,0.1,0.05),COLORS[slot]])
+            else:
+                pieces.append([Vector3(0,1.05,0.69),Vector3(0.36,0.12,0.05) if side==1 else Vector3(0.12,0.36,0.05),"ff5845"])
+                pieces.append([Vector3(side*0.48,1.16,0),Vector3(0.23,0.24,0.72),"efefcd"])
+        arena.place(arena.hero.visual,arena.model(pieces))
+        wearables.append(arena.hero.visual.get_child(-1))
+        wearables[-1].hide()
+    hide()
+    bubble.hide()
+    overlay.hide()
+
+func enter(lobby: bool) -> void:
+    active = true
+    home = lobby
+    buttons = 0
+    frame = {}
+    sim.enter(home)
+    arena.training = false
+    arena.playing = true
+    arena.upgraded = false
+    arena.reset()
+    walls.collision_layer = 1 if home else 0
+    visible = home
+    overlay.show()
+    arena.fight.message.get_parent().get_parent().hide()
+    arena.cam.pitch = 0.43
+    arena.cam.follow(arena.hero,0)
+    arena.cam.reset_physics_interpolation()
+    tick()
+
+func leave() -> void:
+    active = false
+    walls.collision_layer = 0
+    hide()
+    overlay.hide()
+    charge_light.hide()
+    for item in wearables: item.hide()
+    bubble.hide()
+    arena.fight.message.get_parent().get_parent().show()
+
+func nearby() -> int:
+    if home:
+        for i in POINTS.size():
+            if arena.hero.position.distance_to(POINTS[i])<2.35: return i
+    return -1
+
+func interact() -> void:
+    var station := nearby()
+    if station==5: enter(false)
+    elif station>=0: sim.change(station)
+
+func command(event: InputEvent) -> bool:
+    if not event.is_pressed() or event.is_echo(): return false
+    var pad = arena.controller
+    var key := -1
+    if event is InputEventKey:
+        key = event.physical_keycode if event.physical_keycode else event.keycode
+        if pad.desktop:
+            key = {KEY_PAGEUP:KEY_E if nearby()>=0 else KEY_C,KEY_PAGEDOWN:KEY_TAB,KEY_ENTER:KEY_F,KEY_SPACE:KEY_Q,KEY_ALT:KEY_SHIFT}.get(key,key)
+    elif event is InputEventJoypadButton:
+        var grips: bool = pad.enabled and not pad.desktop
+        var map := {JOY_BUTTON_RIGHT_SHOULDER:KEY_SHIFT,JOY_BUTTON_B:KEY_Q,JOY_BUTTON_Y:KEY_TAB,JOY_BUTTON_BACK:KEY_R}
+        map[JOY_BUTTON_START if grips else JOY_BUTTON_X] = KEY_E
+        map[JOY_BUTTON_RIGHT_STICK if grips else JOY_BUTTON_A] = KEY_F
+        map[JOY_BUTTON_LEFT_STICK if grips else JOY_BUTTON_RIGHT_STICK] = KEY_C
+        if grips: map[JOY_BUTTON_X] = KEY_SHIFT
+        elif nearby()<0: map[JOY_BUTTON_X] = KEY_C
+        key = map.get(event.button_index,-1)
+    elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+        Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+        return true
+    match key:
+        KEY_SHIFT: buttons |= 1
+        KEY_Q: buttons |= 2
+        KEY_F: buttons |= 4
+        KEY_TAB: buttons |= 16
+        KEY_E: interact()
+        KEY_R: enter(true)
+        KEY_C: buttons |= 32
+        _: return false
+    return true
+
+func tick() -> void:
+    var hero = arena.hero
+    var fight = arena.fight
+    if home:
+        hero.position.x = clampf(hero.position.x,-9.1,9.1)
+        hero.position.z = clampf(hero.position.z,-16.5,8)
+    var previous: int = frame.get("gun",-1)
+    frame = sim.step(hero.position,hero.dashed_this_tick,buttons)
+    buttons = 0
+    if frame.dash_time>0:
+        hero.dash_left = frame.dash_time
+        hero.velocity.y = 0
+    if frame.pulse>0: arena.show_impact(frame.pulse,0)
+    bubble.visible = frame.shield>0
+    for i in 3: wearables[i].visible = frame.variants[i]!=0
+    if previous!=frame.gun:
+        if fight.swing: fight.swing.kill()
+        arena.arms.rotation = Vector3.ZERO
+    fight.melee = frame.gun<2
+    arena.arms.get_child(0).mesh = arena.held[fight.KINDS[frame.gun]]
+    # Keep auto-hit damage while the special swing owns the weapon animation.
+    if fight.melee and skill_swing and skill_swing.is_valid() and skill_swing.is_running():
+        frame.hits = PackedVector3Array()
+    fight.present(hero,arena.cam.yaw,frame)
+    charge_light.visible = frame.charge>0
+    charge_light.scale = Vector3.ONE*(0.15+0.65*(1.0-frame.charge))
+    if frame.cast:
+        if frame.gun<2:
+            if fight.swing: fight.swing.kill()
+            arena.arms.rotation = Vector3.ZERO
+            fight.swing = arena.arms.create_tween()
+            skill_swing = fight.swing
+            if frame.gun==0:
+                fight.swing.tween_property(arena.arms,"rotation:y",TAU,0.28)
+            else:
+                arena.arms.rotation.x = 1.15
+                fight.swing.tween_property(arena.arms,"rotation:x",-0.36,0.10)
+                fight.swing.tween_property(arena.arms,"rotation:x",0.0,0.18)
+            fight.splash(hero.position,5.0 if frame.gun==0 else 3.8)
+        else:
+            fight.trace(hero.position+Vector3.UP,frame.target,0.0 if frame.gun==2 else 5.0)
+            fight.splash(frame.target,0.8)
+    fight.levels.hide()
+    if home: fight.banner.text = ""
+    if fight.finished: fight.banner.text = ("Цех зачищен!" if frame.complete else "Гоблин погиб") + "   •   R / Back   В гараж"
+    render()
+
+func render() -> void:
+    var pad = arena.controller
+    var grips: bool = pad.enabled and not pad.desktop
+    var skill := "L3" if grips else ("X" if pad.desktop else "R3")
+    var keys := ["RB","B","A",skill,skill]
+    if grips: keys[2] = "R3"
+    if pad.playstation: keys = ["R1","○","×",skill,skill]
+    var use := "Start" if grips else ("□" if pad.playstation else "X")
+    var swap := "△" if pad.playstation else "Y"
+    var current := 3 if frame.gun<2 else 4
+    for i in 5:
+        var time: float = frame.timers[i]
+        var title: String = ITEMS[i][frame.variants[i]]
+        var action: String = ["Shift","Q","F","C","C"][i]+" / "+keys[i]
+        if i>=3 and i!=current: action = "Tab / "+swap
+        var status := "%.2f с" % time if time>0 else "ГОТОВО"
+        if i==2 and frame.shield>0: status = "ЩИТ %.1f с" % frame.shield
+        if i==4 and frame.charge>0: status = "ЗАРЯД %d%%" % roundi((1.0-frame.charge)*100)
+        var label: String = TITLES[i] if i<3 else title
+        if i>=3: title = SKILLS[(i-3)*2+frame.variants[i]]
+        cards[i].text = action+"    "+label+"\n"+title+"\n"+status
+        cards[i].self_modulate = Color("83ffdc") if i==current else Color.WHITE
+    var station := nearby()
+    prompt.text = ""
+    if arena.fight.finished: prompt.text = ""
+    elif station==5: prompt.text = "E / "+use+"    Начать выезд"
+    elif station>=0:
+        var next: int = 1-frame.variants[station]
+        prompt.text = "E / %s    Надеть • %s    —    %s" % [use,ITEMS[station][next],INFO[station][next]]
+        if station==4 and not frame.unlocked: prompt.text = "Заклёпочник закрыт • уничтожь 3 роботов за выезд"
+    elif home: prompt.text = "Подойди к стойке    •    E / "+use+"   Сменить     •     Tab / "+swap+"   Сменить оружие"
+    arena.hud.text = ("ГАРАЖ   /   01     •     0   Полигон" if home else "ЦЕХ    •    %d / 32    •    R / Back   В гараж" % frame.kills)
+    arena.hud.text += "\nАвтоатака     C / "+skill+"   Навык оружия"
+    arena.hud.text += "\nОЗ %d    •    %s" % [frame.hp,"Заклёпочник открыт" if frame.unlocked else "До открытия Заклёпочника   %d / 3" % mini(3,frame.kills)]
