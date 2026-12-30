@@ -62,16 +62,14 @@ impl Player {
     }
     pub(super) fn ready(&mut self, height: f32) -> bool {
         if let Some(k) = &self.kit {
-            return k.attack_delay[k.attack_index()] == 0
-                && k.charge == 0
-                && (!self.weapon.melee() || height <= 1.5);
+            return k.attack_delay == 0 && k.charge == 0 && (!self.weapon.melee() || height <= 1.5);
         }
         self.shot_timer = self.shot_timer.saturating_sub(1);
         self.shot_timer == 0 && (!self.weapon.melee() || height <= 1.5)
     }
     pub(super) fn fired(&mut self) {
         if let Some(k) = &mut self.kit {
-            k.attack_delay[k.attack_index()] = self.weapon.period;
+            k.attack_delay = self.weapon.period;
             return;
         }
         self.burst_index = (self.burst_index + 1) % self.weapon.burst;

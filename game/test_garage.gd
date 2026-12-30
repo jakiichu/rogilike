@@ -38,7 +38,7 @@ func run() -> void:
     for i in 5: await physics_frame
     var g = scene.garage
     scene.set_physics_process(false)
-    check(g.home and g.visible and g.frame.timers.size()==5,"garage on launch")
+    check(g.home and g.visible and g.frame.timers.size()==4,"garage on launch")
     if DisplayServer.get_name()!="headless":
         await RenderingServer.frame_post_draw
         root.get_texture().get_image().save_png("/tmp/garage.png")
@@ -72,12 +72,12 @@ func run() -> void:
     check(not inv.visible,"back to garage")
     press(KEY_I)
     await process_frame
-    check(inv.visible and inv.slots[5].has_focus(),"inventory anywhere")
+    check(inv.visible and inv.slots[4].has_focus(),"inventory anywhere")
     if DisplayServer.get_name()!="headless":
         await RenderingServer.frame_post_draw
         root.get_texture().get_image().save_png("/tmp/goblin-inventory.png")
-    click(inv.slots[4])
-    check(inv.choices[1].disabled,"locked riveter")
+    click(inv.slots[3])
+    check(inv.choices[3].disabled,"locked riveter")
     if DisplayServer.get_name()!="headless":
         await RenderingServer.frame_post_draw
         root.get_texture().get_image().save_png("/tmp/goblin-choices.png")
@@ -96,7 +96,7 @@ func run() -> void:
     click(inv.slots[3])
     click(inv.choices[1])
     check(g.frame.gun==1,"mouse equip")
-    click(inv.slots[6])
+    click(inv.slots[5])
     click(inv.choices[3])
     check(g.frame.belt[0]==3 and g.frame.belt[3]==0,"potion swap")
     pad(JOY_BUTTON_B)
@@ -111,9 +111,15 @@ func run() -> void:
     g.tick()
     check(g.frame.cast and g.frame.timers[3]==5,"hammer skill during ordinary recovery")
     press(KEY_TAB)
+    pad(JOY_BUTTON_Y)
     g.tick()
-    check(g.frame.hits.size()==1,"automatic shot on switch")
-    check(g.frame.gun==2 and g.frame.timers[3]>1 and g.frame.timers[4]==0,"independent weapons")
+    check(g.home and g.frame.gun==1 and g.frame.timers[3]>4,"no backup weapon")
+    press(KEY_I)
+    click(inv.slots[3])
+    click(inv.choices[2])
+    press(KEY_I)
+    g.tick()
+    check(g.frame.gun==2 and g.frame.hits.size()==1,"garage replaces hammer with rifle")
     var hp: int = g.frame.robots[2]
     var stick := InputEventJoypadButton.new()
     stick.button_index = JOY_BUTTON_RIGHT_STICK
@@ -122,14 +128,14 @@ func run() -> void:
     g.tick()
     check(g.frame.charge==1 and g.frame.robots[2]==hp,"R3 begins charge")
     for i in 36: g.tick()
-    check(g.frame.cast and g.frame.robots[2]==hp-420 and g.frame.timers[4]==4,"single charged shot")
+    check(g.frame.cast and g.frame.robots[2]==hp-420 and g.frame.timers[3]==4,"single charged shot")
     g.tick()
     check(g.frame.robots[2]==hp-455,"basic fire while ability recovers")
     press(KEY_Q)
     press(KEY_SHIFT)
     press(KEY_F)
     g.tick()
-    check(g.frame.shield>0 and g.frame.pulse>0 and g.frame.dash_time>0 and Array(g.frame.timers).min()>0,"all five cooldowns")
+    check(g.frame.shield>0 and g.frame.pulse>0 and g.frame.dash_time>0 and Array(g.frame.timers).min()>0,"all four cooldowns")
     pad(JOY_BUTTON_START)
     check(inv.visible,"start opens inventory")
     click(inv.go)
@@ -139,10 +145,13 @@ func run() -> void:
         await RenderingServer.frame_post_draw
         root.get_texture().get_image().save_png("/tmp/foundry-yard.png")
     press(KEY_I)
-    click(inv.slots[5])
+    click(inv.slots[4])
     check(inv.visible and not inv.go.visible and not inv.picker.visible,"read only outside garage")
     press(KEY_ESCAPE)
-    check(not g.home and g.frame.gun==2 and g.frame.variants[3] and Array(g.frame.timers).max()==0,"deploy selected kit")
+    check(not g.home and g.frame.gun==2 and g.frame.variants.size()==3 and Array(g.frame.timers).max()==0,"deploy selected kit")
+    press(KEY_TAB)
+    pad(JOY_BUTTON_Y)
+    check(g.active and not g.home and not g.sim.equip(3,0),"weapon locked during run")
     pad(JOY_BUTTON_DPAD_LEFT)
     g.tick()
     check(g.frame.buffs[3]>0 and scene.hero.run_speed>10,"equipped sprint potion")
@@ -154,9 +163,9 @@ func run() -> void:
     check(g.frame.unlocked and g.frame.kills>=3,"unlock in combat")
     press(KEY_R)
     press(KEY_E)
-    click(inv.slots[4])
-    check(not inv.choices[1].disabled,"unlocked after run")
-    click(inv.choices[1])
+    click(inv.slots[3])
+    check(not inv.choices[3].disabled,"unlocked after run")
+    click(inv.choices[3])
     press(KEY_I)
     g.tick()
     check(g.home and g.frame.gun==3,"return and equip unlock")

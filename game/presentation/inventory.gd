@@ -9,11 +9,11 @@ const MUTED := Color("a6bace")
 const SKILL_TEXT := ["Круговой удар · 3 с","Землетрясение · 5 с","Мощный выстрел · 4 с","Разрывной болт · 6 с"]
 const DETAILS := ["Рывок · откат 0,65 с","Длинный рывок · откат 1,8 с","100 урона в радиусе 7 м · 3 с","210 урона в радиусе 4 м · 5 с","Щит на 2 с · откат 8 с","Лечение на 40 ОЗ · откат 8 с"]
 
-const NAMES := ["Подкрадули","Штаны","Торс","Милишка","Райфл","Головной убор"]
+const NAMES := ["Подкрадули","Штаны","Торс","Оружие","Головной убор"]
 const DIR := ["←","↑","→","↓"]
 const POTIONS := ["Живица","Ярость","Разгон","Энергетик"]
 const EFFECTS := ["Восстанавливает 35 ОЗ","+30% к урону автоатак","+50% к темпу автоатак","+40% к скорости бега"]
-const ART := ["boots","pants","chest","stick","gun","head","left","up","right","down","goblin"]
+const ART := ["boots","pants","chest","stick","gun","head","left","up","right","down","goblin","hammer","riveter"]
 const WEAPONS := ["52 урона   /   3,2 м   /   2,3 удара в сек.","110 + взрыв   /   3,6 м   /   0,92 удара в сек.","35 урона   /   15 м   /   6,7 выстрела в сек.","110 урона   /   15 м   /   1 выстрел в сек."]
 var slots: Array[Button] = []
 var choices: Array[Button] = []
@@ -32,7 +32,8 @@ var artifacts: Label
 var previous_mouse := Input.MOUSE_MODE_VISIBLE
 var home := true
 var desktop := false
-var last_slot := 5
+var last_slot := 4
+var weapon_name: Label
 var axis_held := false
 var garage
 var state := {}
@@ -95,13 +96,16 @@ func build(scene) -> void:
     picker.position = main.position
     add_child(picker)
     picture(main,10,Rect2(144,26,408,426))
-    var rects := [Rect2(32,400,88,88),Rect2(32,275,88,88),Rect2(32,150,88,88),Rect2(578,150,228,88),Rect2(578,26,228,88),Rect2(32,26,88,88),Rect2(582,358,85,58),Rect2(646,294,58,85),Rect2(684,358,85,58),Rect2(646,396,58,85)]
-    for i in 10:
+    var rects := [Rect2(32,400,88,88),Rect2(32,275,88,88),Rect2(32,150,88,88),Rect2(578,26,228,128),Rect2(32,26,88,88),Rect2(582,358,85,58),Rect2(646,294,58,85),Rect2(684,358,85,58),Rect2(646,396,58,85)]
+    for i in 9:
         var cell := button(main,rects[i])
         slots.append(cell)
         icons.append(picture(cell,i,Rect2(Vector2.ONE*4,cell.size-Vector2.ONE*8)))
-        if i>=6:
+        if i>=5:
             cell.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+        elif i==3:
+            label(main,Vector2(578,165),"ОРУЖИЕ НА ВЫЕЗД",15,MUTED)
+            weapon_name = label(main,Vector2(578,192),"",19,MINT)
         else:
             label(main,cell.position+Vector2(0,91),NAMES[i],15,MUTED)
         cell.pressed.connect(select_slot.bind(i))
@@ -138,30 +142,35 @@ func open_talents() -> void:
     main.hide()
     talents.open()
 
+func art_index(slot: int,id: int) -> int:
+    if slot>=5: return 6+id
+    if slot==4: return 5
+    if slot==3: return [3,11,4,12][id]
+    return slot
+
 func current(slot: int) -> int:
-    if slot<5: return state.variants[slot]
-    if slot==5: return state.head
-    return state.belt[slot-6]
+    if slot<3: return state.variants[slot]
+    if slot==3: return state.gun
+    if slot==4: return state.head
+    return state.belt[slot-5]
 
 func item(slot: int,id: int) -> String:
-    if slot==5: return ["Очки механика","Без очков"][id]
-    if slot>=6: return POTIONS[id]
+    if slot==4: return ["Очки механика","Без очков"][id]
+    if slot>=5: return POTIONS[id]
     return garage.ITEMS[slot][id]
 
 func detail(slot: int,id: int) -> String:
     if slot<3: return DETAILS[slot*2+id]
-    if slot==5: return ["Пассивно добавляют один рикошет к автоатаке.","Без рикошетов"][id]
-    if slot>=6: return EFFECTS[id]+(" на 5 с" if id else "")+"   /   Откат 15 с"
-    var n := (slot-3)*2+id
-    return WEAPONS[n]+"\n"+SKILL_TEXT[n]
+    if slot==4: return ["Пассивно добавляют один рикошет к автоатаке.","Без рикошетов"][id]
+    if slot>=5: return EFFECTS[id]+(" на 5 с" if id else "")+"   /   Откат 15 с"
+    return WEAPONS[id]+"\n"+SKILL_TEXT[id]
 
 func describe(slot: int) -> void:
     if state.is_empty(): return
     var id := current(slot)
-    var tag: String = NAMES[slot] if slot<6 else "Зелье   "+DIR[slot-6]
+    var tag: String = NAMES[slot] if slot<5 else "Зелье   "+DIR[slot-5]
     summary.text = tag.to_upper()+"\n\n"+item(slot,id)+"\n\n"+detail(slot,id)
-    if slot in [3,4] and state.gun==(slot-3)*2+id: summary.text += "\n\nВ руках"
-    if slot>=6 and state.potion_cd[id]>0: summary.text += "\n\nГотово через %.1f с" % state.potion_cd[id]
+    if slot>=5 and state.potion_cd[id]>0: summary.text += "\n\nГотово через %.1f с" % state.potion_cd[id]
     summary.text += "\n\n"+("Выбери слот для замены" if home else "Бой на паузе. Смена в гараже.")
 
 func open(scene) -> void:
@@ -182,17 +191,18 @@ func open(scene) -> void:
 
 func refresh(frame: Dictionary) -> void:
     state = frame
+    weapon_name.text = item(3,state.gun)
     talent_button.text = "Таланты    •    %d очк." % garage.sim.talents().free
-    for i in 10:
+    for i in 9:
         var id := current(i)
-        icons[i].texture = images[6+id if i>=6 else i]
-        icons[i].visible = i!=5 or id==0
-        if i<6:
-            slots[i].text = "Пусто" if i==5 and id else ""
-            icons[i].modulate = Color("ffc47a") if id else Color.WHITE
+        icons[i].texture = images[art_index(i,id)]
+        icons[i].visible = i!=4 or id==0
+        if i<5:
+            slots[i].text = "Пусто" if i==4 and id else ""
+            icons[i].modulate = Color("ffc47a") if id and i<3 else Color.WHITE
             slots[i].tooltip_text = item(i,id)
         else:
-            slots[i].tooltip_text = DIR[i-6]+"  "+POTIONS[id]
+            slots[i].tooltip_text = DIR[i-5]+"  "+POTIONS[id]
     artifacts.text = "    Пока пусто   ·   Первый артефакт за 6 роботов" if not frame.artifacts else "    Зубчатка  × %d      +%d%% к урону автоатак" % [frame.artifacts,10*frame.artifacts]
 
 func select_slot(slot: int) -> void:
@@ -201,20 +211,22 @@ func select_slot(slot: int) -> void:
     if not home: return
     main.hide()
     picker.show()
-    title.text = "Выбор   /   "+(NAMES[slot] if slot<6 else "Зелье на "+DIR[slot-6])
+    title.text = "Выбор   /   "+(NAMES[slot] if slot<5 else "Зелье на "+DIR[slot-5])
     for old in choices:
         picker.remove_child(old)
         old.queue_free()
     choices.clear()
-    for id in (4 if slot>=6 else 2):
+    for id in (4 if slot==3 or slot>=5 else 2):
         var cell := button(picker,Rect2(32,81+id*115,1028,103))
         choices.append(cell)
-        picture(cell,6+id if slot>=6 else slot,Rect2(6,5,243,93)).visible = slot!=5 or id==0
-        label(cell,Vector2(270,9),item(slot,id),21,Color.WHITE)
+        picture(cell,art_index(slot,id),Rect2(6,5,243,93)).visible = slot!=4 or id==0
+        var name_text := item(slot,id)
+        if slot==3: name_text += "   ·   "+("Ближний бой" if id<2 else "Дальний бой")
+        label(cell,Vector2(270,9),name_text,21,Color.WHITE)
         label(cell,Vector2(270,41),detail(slot,id),16,MUTED)
         var status := "В комплекте" if id==current(slot) else "Выбрать"
-        if slot>=6: status = "Сейчас   "+DIR[state.belt.find(id)]
-        if slot==4 and id==1 and not state.unlocked:
+        if slot>=5: status = "Сейчас   "+DIR[state.belt.find(id)]
+        if slot==3 and id==3 and not state.unlocked:
             cell.disabled = true
             status = "Убей 3 роботов"
         label(cell,Vector2(850,35),status,17,Color("ffbc65") if cell.disabled else MINT)

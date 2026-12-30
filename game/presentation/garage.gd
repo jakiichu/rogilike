@@ -2,10 +2,9 @@ extends Node3D
 
 const RACKS := [Vector3(-6,0,-2),Vector3(-6,0,-7),Vector3(-6,0,-12),Vector3(6,0,-3),Vector3(6,0,-10)]
 const GATE := Vector3(0,0,-15)
-const TITLES := ["БОТИНКИ","ШТАНЫ","НАГРУДНИК","БЛИЖНИЙ БОЙ","ДАЛЬНИЙ БОЙ","В ЦЕХ"]
-const ITEMS := [["Спринт","Турбосапоги"],["Шоковая волна","Подрыв"],["Барьер","Аптечка"],["Палка","Кувалда"],["Автомат","Заклёпочник"]]
+const TITLES := ["БОТИНКИ","ШТАНЫ","НАГРУДНИК"]
+const ITEMS := [["Спринт","Турбосапоги"],["Шоковая волна","Подрыв"],["Барьер","Аптечка"],["Палка","Кувалда","Автомат","Заклёпочник"]]
 const SKILLS := ["Круговой удар","Землетрясение","Мощный выстрел","Разрывной болт"]
-const INFO := [["Рывок • 0,65 с","Длинный рывок • 1,8 с"],["100 урона / 7 м","210 урона / 4 м"],["Защита на 2 с","+40 ОЗ"],["52 урона • 3,2 м","110 + взрыв • 3,6 м"],["35 за пулю • 15 м","110 за выстрел • 15 м"]]
 const COLORS := ["5be3ff","a6e64a","ff9571","ffbe44","ffbe44","47ffbd"]
 var inventory := preload("res://presentation/inventory.gd").new()
 var yard := preload("res://presentation/foundry_yard.gd").new()
@@ -87,10 +86,10 @@ func build(scene) -> void:
     arena.add_child(overlay)
     inventory.theme = arena.ui_theme
     prompt.theme = arena.ui_theme
-    for i in 5:
+    for i in 4:
         var card := Label.new()
         card.theme = arena.ui_theme
-        card.position = Vector2(70+i*230,618)
+        card.position = Vector2(185+i*230,618)
         card.size = Vector2(220,84)
         card.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         card.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -202,15 +201,18 @@ func at_gate() -> bool:
 
 func equip(slot: int, variant: int) -> void:
     if sim.equip(slot,variant):
-        if slot<5: frame.variants[slot] = variant
-        elif slot==5: frame.head = variant
-        else:
+        if slot<3: frame.variants[slot] = variant
+        elif slot==4: frame.head = variant
+        elif slot>=5:
             var belt: PackedByteArray = frame.belt
-            belt[belt.find(variant)] = belt[slot-6]
-            belt[slot-6] = variant
+            belt[belt.find(variant)] = belt[slot-5]
+            belt[slot-5] = variant
             frame.belt = belt
-        if slot in [3,4]:
-            frame.gun = (slot-3)*2+variant
+        if slot==3 and variant!=frame.gun:
+            frame.gun = variant
+            frame.timers[3] = 0
+            charge_light.hide()
+            arena.arms.get_child(0).mesh = arena.held[arena.fight.KINDS[variant]]
             frame.charge = 0
             if arena.fight.swing: arena.fight.swing.kill()
             arena.arms.rotation = Vector3.ZERO
@@ -262,7 +264,7 @@ func command(event: InputEvent) -> bool:
         KEY_SHIFT: buttons |= 1
         KEY_Q: buttons |= 2
         KEY_F: buttons |= 4
-        KEY_TAB: buttons |= 16
+        KEY_TAB: return true
         KEY_T:
             if home:
                 open_inventory()
@@ -337,28 +339,25 @@ func render() -> void:
     var grips: bool = pad.enabled and not pad.desktop
     var skill := "L3" if grips else "R3"
     if pad.desktop: skill = "Л. пад" if home else "X"
-    var keys := ["RB","B","A",skill,skill]
+    var keys := ["RB","B","A",skill]
     if grips: keys[2] = "R3"
-    if pad.playstation: keys = ["R1","○","×",skill,skill]
-    var swap := "△" if pad.playstation else "Y"
-    var current := 3 if frame.gun<2 else 4
-    for i in 5:
+    if pad.playstation: keys = ["R1","○","×",skill]
+    for i in 4:
         var time: float = frame.timers[i]
-        var title: String = ITEMS[i][frame.variants[i]]
-        var action: String = ["Shift","Q","F","C","C"][i]+" / "+keys[i]
-        if i>=3 and i!=current: action = "Tab / "+swap
+        var title: String = ITEMS[i][frame.variants[i] if i<3 else frame.gun]
+        var action: String = ["Shift","Q","F","C"][i]+" / "+keys[i]
         var status := "%.2f с" % time if time>0 else "ГОТОВО"
         if i==2 and frame.shield>0: status = "ЩИТ %.1f с" % frame.shield
-        if i==4 and frame.charge>0: status = "ЗАРЯД %d%%" % roundi((1.0-frame.charge)*100)
+        if i==3 and frame.charge>0: status = "ЗАРЯД %d%%" % roundi((1.0-frame.charge)*100)
         var label: String = TITLES[i] if i<3 else title
-        if i>=3: title = SKILLS[(i-3)*2+frame.variants[i]]
+        if i==3: title = SKILLS[frame.gun]
         cards[i].text = action+"    "+label+"\n"+title+"\n"+status
-        cards[i].self_modulate = Color("83ffdc") if i==current else Color.WHITE
+        cards[i].self_modulate = Color("83ffdc") if i==3 else Color.WHITE
     var menu := "Options" if pad.playstation else "Start"
     if pad.desktop: menu = "X" if home else "Л. пад"
     var hint := ""
     if home:
-        hint = "I / "+menu+"   Инвентарь     •     Tab / "+swap+"   Сменить оружие"
+        hint = "I / "+menu+"   Инвентарь     •     Выбери оружие на выезд"
         if at_gate():
             var gate := "E" if pad.enabled else ("E / □" if pad.playstation else "E / X")
             hint = gate+"   Начать выезд     •     I / "+menu+"   Инвентарь"

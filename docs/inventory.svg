@@ -6,19 +6,19 @@
 <text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="92" y="259" fill="#73e8c0">01</text>
 <text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="150" y="260" fill="#ffca73">Перед выездом</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="309" fill="#edf5ff">Гоблин собирает комплект в гараже. Слева четыре</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="339" fill="#edf5ff">вещи, справа две оружки. В центре сам гоблин.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="339" fill="#edf5ff">вещи, справа одно оружие. В центре сам гоблин.</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="369" fill="#edf5ff">Выбираешь слот, сравниваешь варианты и сразу</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="399" fill="#edf5ff">надеваешь вещь. В бою комплект фиксируется.</text>
 </g>
 <g id="section-2"><rect x="812" y="205" width="726" height="318" rx="14" fill="#24303a"/>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="842" y="259" fill="#73e8c0">02</text>
-<text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="900" y="260" fill="#ffca73">Милишка и райфл</text>
+<text font-family="Inter, sans-serif" font-size="31" font-weight="700" x="900" y="260" fill="#ffca73">Одно оружие на выезд</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="309" fill="#edf5ff">Оружие само бьёт ближайшую цель. Палка выручает в</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="339" fill="#edf5ff">толпе, автомат держит дистанцию. У каждого оружия</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="369" fill="#edf5ff">свой навык и свой откат. Например, закрутился с</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="399" fill="#edf5ff">палкой, переключился на автомат и зарядил мощный</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="429" fill="#edf5ff">выстрел. Пока стреляешь, круговой удар</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="459" fill="#edf5ff">восстанавливается.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="369" fill="#edf5ff">свой навык и свой откат. Выбери палку или</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="399" fill="#edf5ff">кувалду для ближнего боя, автомат или</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="429" fill="#edf5ff">Заклёпочник для дальнего. Сменить оружие</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="842" y="459" fill="#edf5ff">можно в гараже.</text>
 </g>
 <g id="section-3"><rect x="62" y="547" width="726" height="318" rx="14" fill="#24303a"/>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="92" y="601" fill="#73e8c0">03</text>
@@ -63,8 +63,8 @@
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1335" fill="#edf5ff">Возьми кувалду, барьер и короткий рывок. На</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1365" fill="#edf5ff">удобное направление поставь Живицу. Под щитом</text>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1395" fill="#edf5ff">ворвись в толпу, нажми Землетрясение и выйди</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1425" fill="#edf5ff">рывком. Подлечись на отходе. Пока кувалда на</text>
-<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1455" fill="#edf5ff">откате, переключись на автомат.</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1425" fill="#edf5ff">рывком. Подлечись на отходе. Пока навык на</text>
+<text font-family="Inter, sans-serif" font-size="22" font-weight="400" x="92" y="1455" fill="#edf5ff">откате, кувалда продолжает бить сама.</text>
 </g>
 <g id="section-8"><rect x="812" y="1231" width="726" height="318" rx="14" fill="#24303a"/>
 <text font-family="Inter, sans-serif" font-size="22" font-weight="700" x="842" y="1285" fill="#73e8c0">08</text>

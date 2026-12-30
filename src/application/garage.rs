@@ -1,9 +1,9 @@
 use super::combat::{Combat, CombatInput, CombatView};
 use crate::domain::{
     encounter::Encounter,
-    kit::{BOOTS, CHEST, Kit, PANTS, RANGED},
+    kit::{BOOTS, CHEST, Kit, PANTS, WEAPON},
     talents::{self, Profile},
-    weapon::Weapon,
+    weapon::{Gun, Weapon},
 };
 
 pub struct Garage {
@@ -34,7 +34,7 @@ impl Garage {
         let kit = Kit {
             talents: self.profile.learned(),
             variants: old.variants,
-            ranged: old.ranged,
+            gun: old.gun,
             bare_head: old.bare_head,
             belt: crate::domain::kit::Belt {
                 slots: old.belt.slots,
@@ -91,35 +91,36 @@ impl Garage {
     pub fn kit(&self) -> &Kit {
         self.combat.0.players[0].kit.as_ref().unwrap()
     }
-    pub fn equip(&mut self, slot: usize, alternate: bool) -> bool {
-        if !self.home || slot >= 5 || (slot == RANGED && alternate && !self.unlocked) {
-            return false;
-        }
-        let p = &mut self.combat.0.players[0];
-        let k = p.kit.as_mut().unwrap();
-        k.variants[slot] = alternate;
-        if slot >= 3 {
-            k.charge = 0;
-            k.ranged = slot == RANGED;
-        }
-        let w = k.weapon();
-        p.equip(w);
-        true
-    }
     pub fn configure(&mut self, slot: usize, id: u8) -> bool {
         if !self.home {
             return false;
         }
-        let kit = self.combat.0.players[0].kit.as_mut().unwrap();
+        let player = &mut self.combat.0.players[0];
+        let kit = player.kit.as_mut().unwrap();
         match slot {
-            0..=4 if id < 2 => self.equip(slot, id == 1),
-            5 if id < 2 => {
-                kit.bare_head = id == 1;
-                true
+            0..=2 if id < 2 => kit.variants[slot] = id == 1,
+            WEAPON => {
+                let gun = match id {
+                    0 => Gun::Stick,
+                    1 => Gun::Hammer,
+                    2 => Gun::Ratchet,
+                    3 if self.unlocked => Gun::Riveter,
+                    _ => return false,
+                };
+                if kit.gun != gun {
+                    kit.gun = gun;
+                    kit.charge = 0;
+                    kit.attack_delay = 0;
+                    kit.remaining[WEAPON] = 0;
+                }
             }
-            6..=9 => kit.belt.assign(slot - 6, id),
-            _ => false,
+            4 if id < 2 => kit.bare_head = id == 1,
+            5..=8 => return kit.belt.assign(slot - 5, id),
+            _ => return false,
         }
+        let weapon = kit.weapon();
+        player.equip(weapon);
+        true
     }
     pub fn advance(&mut self, mut input: CombatInput, buttons: u16) {
         self.dash = 0.;
@@ -134,10 +135,6 @@ impl Garage {
             if buttons & (64 << i) != 0 {
                 k.belt.drink(i, &mut p.hp, k.talents.max_hp());
             }
-        }
-        if buttons & 16 != 0 {
-            k.ranged = !k.ranged;
-            k.charge = 0;
         }
         let cooldown = if k.variants[BOOTS] { 108 } else { 39 };
         let cooldown = (cooldown * (100 - k.talents.bonus(talents::RECHARGE, 20)) + 50) / 100;
@@ -190,12 +187,11 @@ impl Garage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::kit::MELEE;
 
     #[test]
     fn yard_moving_player_can_finish_and_keep_three_points() {
         let mut game = Garage::default();
-        game.equip(RANGED, false);
+        game.configure(WEAPON, 2);
         game.enter(false);
         let mut totals = [0; 3];
         for tick in 1..=4500 {
@@ -229,53 +225,29 @@ mod tests {
         assert_eq!(game.profile().total(), 4);
     }
     #[test]
-    fn charge_cancel_and_separate_skill_recovery() {
-        let mut garage = Garage::default();
-        let input = CombatInput {
-            position: [0., 0., -4.],
-            ..Default::default()
-        };
-        garage.advance(input, 16 | 32);
-        garage.advance(input, 16 | 32);
-        assert_eq!(garage.kit().charge, 0);
-        assert_eq!(garage.view().bots[0].hp, 855);
-        garage.advance(input, 32);
-        assert_eq!(garage.view().bots[0].hp, 803); // Basic swing during skill recovery.
-        garage.advance(input, 16 | 32);
-        for _ in 0..36 {
-            garage.advance(input, 0);
-        }
-        assert_eq!(garage.view().bots[0].hp, 383);
-        assert_eq!(garage.kit().remaining, [0, 0, 0, 142, 240]);
-        garage.advance(input, 16);
-        assert_eq!(garage.view().bots[0].hp, 331);
-    }
-    #[test]
-    fn swapping_does_not_skip_recovery() {
-        let mut garage = Garage::default();
-        let input = CombatInput {
-            position: [0., 0., -4.],
-            ..Default::default()
-        };
-        assert!(garage.equip(MELEE, true));
-        garage.advance(input, 0);
-        garage.advance(input, 16);
-        assert_eq!(garage.kit().attack_delay, [64, 9]);
-        garage.advance(input, 16);
-        assert!(garage.view().impacts.is_empty());
-        for _ in 0..8 {
-            garage.advance(input, 0);
-        }
-        assert_eq!(garage.kit().attack_delay, [55, 0]);
-        garage.advance(input, 16);
-        assert_eq!(garage.view().impacts.len(), 1);
+    fn single_weapon_locked_during_run() {
+        let mut game = Garage::default();
+        assert_eq!(game.kit().gun, Gun::Stick);
+        assert!(game.configure(WEAPON, 2));
+        game.advance(CombatInput::default(), 32);
+        assert!(game.kit().charge > 0);
+        assert!(game.configure(WEAPON, 1));
+        assert_eq!(game.kit().charge, 0);
+        assert!(!game.configure(WEAPON, 4));
+        game.enter(false);
+        assert!(!game.configure(WEAPON, 2));
+        game.advance(CombatInput::default(), 16 | 32);
+        assert_eq!(game.kit().gun, Gun::Hammer);
+        assert_eq!(game.kit().remaining, [0, 0, 0, 300]);
+        game.enter(true);
+        assert_eq!(game.kit().gun, Gun::Hammer);
     }
     #[test]
     fn talents_apply_to_raid_and_lock_until_return() {
         let mut garage = Garage::default();
         let base = garage.kit().weapon().damage;
         assert!(garage.restore_profile(9, 511));
-        assert!(garage.equip(CHEST, true));
+        assert!(garage.configure(CHEST, 1));
         garage.enter(false);
         assert_eq!(garage.view().hp, 120);
         assert_eq!(garage.kit().weapon().damage, base * 130 / 100);
@@ -294,19 +266,19 @@ mod tests {
     #[test]
     fn gear_locks_on_departure_and_heal_cannot_repeat() {
         let mut garage = Garage::default();
-        assert!(!garage.equip(RANGED, true));
-        assert!(garage.equip(CHEST, true));
-        assert!(garage.equip(CHEST, true));
+        assert!(!garage.configure(WEAPON, 3));
+        assert!(garage.configure(CHEST, 1));
+        assert!(garage.configure(CHEST, 1));
         assert!(garage.kit().variants[CHEST]);
-        assert!(garage.equip(RANGED, false));
-        assert!(!garage.equip(5, false));
+        assert!(garage.configure(WEAPON, 2));
+        assert!(!garage.configure(9, 0));
         garage.enter(false);
-        assert!(!garage.equip(CHEST, false));
+        assert!(!garage.configure(CHEST, 0));
         garage.combat.0.players[0].hp = 30;
         garage.advance(CombatInput::default(), 7);
         garage.advance(CombatInput::default(), 7);
         assert_eq!(garage.view().hp, 70);
-        assert_eq!(garage.kit().remaining, [38, 179, 479, 0, 0]);
+        assert_eq!(garage.kit().remaining, [38, 179, 479, 0]);
         assert_eq!((garage.dash, garage.pulse), (0., 0.));
     }
 }

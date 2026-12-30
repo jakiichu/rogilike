@@ -4,8 +4,7 @@ use super::weapon::{Gun, Weapon};
 pub const BOOTS: usize = 0;
 pub const PANTS: usize = 1;
 pub const CHEST: usize = 2;
-pub const MELEE: usize = 3;
-pub const RANGED: usize = 4;
+pub const WEAPON: usize = 3;
 
 pub const CHARGE_TICKS: u32 = 36;
 
@@ -74,30 +73,22 @@ impl Belt {
 #[derive(Default)]
 pub struct Kit {
     pub talents: super::talents::Talents,
-    pub variants: [bool; 5],
-    pub remaining: [u32; 5],
-    pub ranged: bool,
+    pub variants: [bool; 3],
+    pub remaining: [u32; 4],
+    pub gun: Gun,
     pub bare_head: bool,
     pub belt: Belt,
     pub artifacts: u32,
     pub shield: u32,
-    pub attack_delay: [u32; 2],
+    pub attack_delay: u32,
     pub charge: u32,
     pub pending: Option<Skill>,
     pub cast: Option<Skill>,
     pub target: (f32, f32),
 }
 impl Kit {
-    pub fn slot(&self) -> usize {
-        if self.ranged { RANGED } else { MELEE }
-    }
     pub fn weapon(&self) -> Weapon {
-        let gun = match (self.ranged, self.variants[self.slot()]) {
-            (false, false) => Gun::Stick,
-            (false, true) => Gun::Hammer,
-            (true, false) => Gun::Ratchet,
-            (true, true) => Gun::Riveter,
-        };
+        let gun = self.gun;
         let mut weapon = Weapon::assemble(gun, [None; 3], None);
         if gun == Gun::Ratchet {
             weapon.burst = 1;
@@ -117,9 +108,6 @@ impl Kit {
         }
         weapon
     }
-    pub fn attack_index(&self) -> usize {
-        usize::from(self.ranged)
-    }
     pub fn skill_input(&mut self, pressed: bool) {
         self.pending = None;
         self.cast = None;
@@ -128,8 +116,8 @@ impl Kit {
             if self.charge == 0 {
                 self.pending = Some(Skill::PowerShot);
             }
-        } else if pressed && self.remaining[self.slot()] == 0 {
-            match self.weapon().gun {
+        } else if pressed && self.remaining[WEAPON] == 0 {
+            match self.gun {
                 Gun::Stick => self.pending = Some(Skill::Spin),
                 Gun::Hammer => self.pending = Some(Skill::Quake),
                 Gun::Ratchet => self.charge = CHARGE_TICKS,
@@ -141,12 +129,12 @@ impl Kit {
         for t in self
             .remaining
             .iter_mut()
-            .chain(&mut self.attack_delay)
             .chain(&mut self.belt.cooldown)
             .chain(&mut self.belt.active)
         {
             *t = t.saturating_sub(1);
         }
+        self.attack_delay = self.attack_delay.saturating_sub(1);
         self.shield = self.shield.saturating_sub(1);
     }
     pub fn activate(&mut self, slot: usize, duration: u32) -> bool {

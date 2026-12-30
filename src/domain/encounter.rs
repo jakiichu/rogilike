@@ -241,7 +241,7 @@ impl Encounter {
                 }
             }
         }
-        k.activate(k.slot(), skill.cooldown());
+        k.activate(super::kit::WEAPON, skill.cooldown());
         k.target = (center.x, center.y);
         k.cast = Some(skill);
         true
@@ -566,7 +566,7 @@ mod tests {
     }
     #[test]
     fn spin_hits_both_sides_and_counts_kills() {
-        use crate::domain::kit::{Kit, MELEE};
+        use crate::domain::kit::{Kit, WEAPON};
         let mut game = Encounter::configured(Kit::default().weapon(), &[3], false);
         game.players[0].kit = Some(Kit::default());
         game.players[0].kit.as_mut().unwrap().skill_input(true);
@@ -576,7 +576,7 @@ mod tests {
         game.step([0.; 3], false, None);
         assert_eq!(game.kills, 2);
         assert_eq!(game.bots[2].hp, 100);
-        assert_eq!(game.players[0].kit.as_ref().unwrap().remaining[MELEE], 180);
+        assert_eq!(game.players[0].kit.as_ref().unwrap().remaining[WEAPON], 180);
     }
 
     #[test]

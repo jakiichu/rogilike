@@ -1,6 +1,7 @@
 //! Parts are values. Each occupied slot holds exactly one copy.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Gun {
+    #[default]
     Stick,
     Hammer,
     Ratchet,
