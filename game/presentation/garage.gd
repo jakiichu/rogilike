@@ -210,13 +210,14 @@ func enter(lobby: bool, generation := -1, replay_yard := false) -> void:
 
 func load_floor(plan: Dictionary) -> void:
     restore_floor()
+    if not home:
+        arena.base_floor.hide()
+        arena.base_floor.collision_layer = 0
     if not plan.is_empty():
         var district := District.new()
         arena.add_child(district)
         district.build_map(arena,sim,plan)
         yard = district
-        arena.base_floor.hide()
-        arena.base_floor.collision_layer = 0
     arena.training = false
     arena.playing = true
     arena.upgraded = false
@@ -237,7 +238,7 @@ func load_floor(plan: Dictionary) -> void:
     visible = home
     overlay.show()
     arena.fight.message.get_parent().get_parent().hide()
-    arena.cam.pitch = 0.43
+    arena.cam.pitch = 0.23 if not home and yard==fixed_yard else 0.43
     arena.cam.follow(arena.hero,0)
     arena.cam.reset_physics_interpolation()
     arena.hero.reset_physics_interpolation()
@@ -391,6 +392,7 @@ func tick() -> void:
         sites.refresh(frame)
         yard.launch(hero)
         yard.signal_hatch(frame.hatch,frame.ticks)
+        if yard==fixed_yard: yard.update_press(frame.ticks,frame.generator)
         radar.queue_redraw()
     buttons = 0
     if points>0 and frame.points>points: saved = store.save(sim.talents())

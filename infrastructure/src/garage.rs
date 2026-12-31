@@ -40,6 +40,18 @@ impl GarageSim {
             .collect()
     }
     #[func]
+    fn crusher(&self) -> Vector3 {
+        use goblin_sim::domain::scrapyard::{PRESS, PRESS_PERIOD};
+        Vector3::new(PRESS[0], PRESS_PERIOD as f32, PRESS[1])
+    }
+    #[func]
+    fn scrapyard_stacks(&self) -> PackedFloat32Array {
+        goblin_sim::domain::scrapyard::STACKS
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+    #[func]
     fn yard_limit(&self) -> f32 {
         Encounter::YARD_LIMIT
     }

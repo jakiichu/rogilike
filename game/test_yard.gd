@@ -9,6 +9,14 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
     run.call_deferred()
 
+func walk(hero,goal: Vector2) -> void:
+    for i in 480:
+        var delta := goal-Vector2(hero.position.x,hero.position.z)
+        if delta.length()<0.25: return
+        await physics_frame
+        hero.simulate(1.0/60,Vector3(delta.x,0,delta.y).normalized())
+    check(false,"route to %s blocked at %s" % [goal,hero.position])
+
 func run() -> void:
     var scene = load("res://garage.tscn").instantiate()
     var g = scene.garage
@@ -18,6 +26,28 @@ func run() -> void:
     scene.set_physics_process(false)
     g.enter(false)
     var hero = scene.hero
+    for side in [-1,1]:
+        hero.restart()
+        await walk(hero,Vector2(side*36,0))
+        await walk(hero,Vector2(side*36,-13))
+        await walk(hero,Vector2(side*52,-13))
+        await walk(hero,Vector2(side*52,0))
+        check(absf(hero.position.y-(7 if side<0 else -6))<0.12,"hangar and tunnel floors %d"%side)
+        if side<0:
+            await walk(hero,Vector2(-52,-44))
+            check(hero.position.distance_to(g.sites.markers[6].position)<2,"walk from hangar to crane chest")
+        else:
+            check(hero.position.distance_to(g.sites.markers[7].position)<3,"lower chest in tunnel")
+    hero.restart()
+    await walk(hero,Vector2(-21,-4))
+    for i in 128:
+        g.yard.launch(hero)
+        await physics_frame
+        hero.simulate(1.0/60,Vector3.ZERO)
+    check(hero.is_on_floor() and hero.position.x < -43 and hero.position.y>=12.9,"diagonal launcher to rail bridge %s"%hero.position)
+    await walk(hero,Vector2(-51,-44))
+    check(hero.position.distance_to(g.sites.markers[6].position)<2,"shortcut to crane chest")
+    hero.restart()
     for map_seed in [-1,1234]:
         g.enter(false,map_seed)
         var fight = scene.fight

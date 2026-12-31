@@ -159,7 +159,7 @@ func build(scene) -> void:
     back.pressed.connect(back_out)
     close_button = button(self,Rect2(930,595,226,56),"Закрыть")
     close_button.pressed.connect(back_out)
-    go = button(main,Rect2(836,497,226,46),"Заводской двор   →")
+    go = button(main,Rect2(836,497,226,46),"Свалка   →")
     go.add_theme_stylebox_override("normal",box(Color("166552"),MINT,1))
     go.pressed.connect(func(): depart.emit())
     map_button = button(main,Rect2(836,442,226,46),"Случайная карта   →")

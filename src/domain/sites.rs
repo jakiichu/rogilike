@@ -104,12 +104,22 @@ impl Sites {
                 })
                 .collect::<Vec<_>>()
         } else {
-            [-50., -40., -6., 6., 40., 50.]
+            // Flat ground only. Keep the two armored caches off the random list.
+            [-1., 1.]
                 .into_iter()
-                .flat_map(|z| {
-                    [-43., -24., -9., 9., 24., 43.]
-                        .into_iter()
-                        .map(move |x| [x, z])
+                .flat_map(|s| {
+                    [
+                        [8. * s, -39.],
+                        [8. * s, -5.],
+                        [8. * s, 5.],
+                        [8. * s, 39.],
+                        [8. * s, 51.],
+                        [25. * s, 5.],
+                        [57. * s, -40.],
+                        [57. * s, -52.],
+                        [57. * s, 40.],
+                        [57. * s, 52.],
+                    ]
                 })
                 .collect()
         };
@@ -125,7 +135,11 @@ impl Sites {
             } else {
                 spots.len()
             };
-            let at = spots.swap_remove((rng.sample() * count as f32) as usize);
+            let at = match (map.is_none(), i) {
+                (true, 6) => [-51., -44.],
+                (true, 7) => [54., 0.],
+                _ => spots.swap_remove((rng.sample() * count as f32) as usize),
+            };
             let kind = match i {
                 0..=5 => Kind::Chest,
                 6..=7 => Kind::Armored,

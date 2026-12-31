@@ -1,5 +1,5 @@
 //! Playable encounter, separate from the constant-load benchmark.
-use super::{HZ, Pos, reinforcements::Reinforcements};
+use super::{HZ, Pos, reinforcements::Reinforcements, scrapyard};
 const GROUPS: [usize; 3] = [6, 10, 16];
 use super::player::Player;
 use crate::domain::weapon::Weapon;
@@ -151,8 +151,8 @@ impl Encounter {
     pub fn yard_pads() -> impl Iterator<Item = [f32; 2]> {
         [-54., -45., -36., -14., 0., 14., 36., 45., 54.]
             .into_iter()
-            .flat_map(|z| (-3..=3).map(move |x| [x as f32 * 17., z]))
-            .filter(|p| *p != [0., 0.])
+            .flat_map(|z| [-51., -26., -17., 0., 17., 26., 51.].map(|x| [x, z]))
+            .filter(|p| ![[0., 0.], [-51., -45.], [51., 0.], [26., 0.], [-26., 0.]].contains(p))
     }
     pub(crate) fn yard() -> Self {
         Self::build(Weapon::preset(false), &[], false, true)
@@ -372,8 +372,12 @@ impl Encounter {
     pub fn remaining(&self) -> usize {
         self.bots.iter().filter(|b| b.hp > 0).count()
     }
+    fn scrapyard(&self) -> bool {
+        self.yard.is_some() && self.district().is_none()
+    }
     fn weapon_skill(&mut self, index: usize, origin: Pos) -> bool {
         use super::kit::Skill;
+        let scrap = self.scrapyard();
         let Some(k) = self.players[index].kit.as_mut() else {
             return false;
         };
@@ -387,7 +391,11 @@ impl Encounter {
                 let Some(target) = self
                     .bots
                     .iter_mut()
-                    .filter(|b| b.hp > 0 && b.pos.minus(origin).len2() <= 22. * 22.)
+                    .filter(|b| {
+                        b.hp > 0
+                            && b.pos.minus(origin).len2() <= 22. * 22.
+                            && (!scrap || scrapyard::clear(origin, b.pos))
+                    })
                     .min_by(|a, b| {
                         a.pos
                             .minus(origin)
@@ -410,6 +418,7 @@ impl Encounter {
                 if b.hp > 0
                     && (skill == Skill::ExplosiveBolt || !b.airborne())
                     && b.pos.minus(center).len2() <= radius * radius
+                    && (!scrap || scrapyard::clear(center, b.pos))
                 {
                     b.hurt(damage);
                 }
@@ -444,6 +453,7 @@ impl Encounter {
                     && (!self.players[index].weapon.melee() || bounce > 0 || !b.airborne())
                     && !visited.contains(&i)
                     && d <= closest
+                    && (!self.scrapyard() || scrapyard::clear(origin, b.pos))
                 {
                     closest = d;
                     target = Some(i);
@@ -501,7 +511,7 @@ impl Encounter {
                 Blueprint::Pierce => along >= 0. && delta.len2() - along * along <= 1.,
                 _ => true,
             };
-            if inside {
+            if inside && (!self.scrapyard() || scrapyard::clear(player, origin)) {
                 self.impacts.push((origin.x, origin.y));
                 self.hit(index, i, usize::from(mode == Blueprint::Fan));
                 if mode == Blueprint::Fan && self.impacts.len() - start == 2 {
@@ -617,6 +627,11 @@ impl Encounter {
             .as_ref()
             .map(|_| Reinforcements::pressure(self.ticks));
         let district = self.yard.as_ref().and_then(|r| r.map.as_deref());
+        let scrap = self.scrapyard();
+        if scrap && !self.generator_started() && scrapyard::press_hits(self.ticks, inputs[0].pos())
+        {
+            self.players[0].take_hit(25, inputs[0].dashing, inputs[0].position[1]);
+        }
         self.plasma.retain_mut(|shot| {
             shot.advance(inputs[0].pos(), || {
                 self.players[0].take_hit(14, inputs[0].dashing, inputs[0].position[1]);
@@ -647,8 +662,11 @@ impl Encounter {
             if let Some(boss) = &mut bot.boss {
                 let hot = bot.hp * 2 <= bot.max_hp;
                 if boss.advance(bot.pos, inputs[target].pos(), hot) && distance > 2. {
-                    let dir =
-                        district.map_or(delta, |map| map.steer(bot.pos, inputs[target].pos()));
+                    let dir = if scrap {
+                        scrapyard::steer(bot.pos, inputs[target].pos(), delta)
+                    } else {
+                        district.map_or(delta, |map| map.steer(bot.pos, inputs[target].pos()))
+                    };
                     bot.pos = bot
                         .pos
                         .offset(dir.unit(), if hot { 6.0 } else { 4.5 } / HZ as f32);
@@ -681,8 +699,11 @@ impl Encounter {
                 } else {
                     (delta, 6.8)
                 };
-                let direction =
-                    district.map_or(direction, |map| map.steer(bot.pos, inputs[target].pos()));
+                let direction = if scrap {
+                    scrapyard::steer(bot.pos, inputs[target].pos(), direction)
+                } else {
+                    district.map_or(direction, |map| map.steer(bot.pos, inputs[target].pos()))
+                };
                 bot.pos = bot.pos.offset(direction.unit(), speed * pace / HZ as f32);
             }
         }
@@ -719,6 +740,9 @@ impl Encounter {
         };
         let edge = limit - 0.7;
         for b in &mut self.bots {
+            if scrap && !b.airborne() {
+                b.pos = scrapyard::constrain(b.pos);
+            }
             if let Some(map) = district
                 && b.drone.is_none()
             {
@@ -837,6 +861,19 @@ impl Encounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tunnel_press_respects_dash_and_stops_for_boss() {
+        for (dash, boss, hp) in [(false, false, 75), (true, false, 100), (false, true, 100)] {
+            let mut g = Encounter::yard();
+            g.ticks = scrapyard::PRESS_PERIOD - 1;
+            if boss {
+                g.start_generator();
+            }
+            g.step([54., 0., -9.], dash, None);
+            assert_eq!(g.players[0].hp, hp);
+        }
+    }
+
     fn lone_drone() -> Encounter {
         let mut g = Encounter::yard();
         g.bots.retain(|b| b.drone.is_some());
