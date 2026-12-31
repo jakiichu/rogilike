@@ -129,9 +129,27 @@ impl Encounter {
     pub(crate) fn yard() -> Self {
         Self::build(Weapon::preset(false), &[], false, true)
     }
+    pub(crate) fn next_district(&mut self, seed: u64) {
+        let mut next = Self::yard();
+        next.kills = self.kills;
+        next.xp = self.xp;
+        next.ticks = self.ticks;
+        next.group = Reinforcements::phase(next.ticks) + 1;
+        let old = &mut self.players[0];
+        let player = &mut next.players[0];
+        player.hp = old.hp;
+        player.upgrades = old.upgrades;
+        let mut kit = old.kit.take().unwrap();
+        kit.leave_floor();
+        player.equip(kit.weapon());
+        player.kit = Some(kit);
+        next.generate_district(seed);
+        *self = next;
+    }
     pub(crate) fn generate_district(&mut self, seed: u64) {
         let map = super::district::District::generate(seed);
         self.bots.clear();
+        self.yard.as_mut().unwrap().pairs = 0;
         for y in [-26., 26.] {
             self.spawn_pair(Pos { x: -4., y });
         }

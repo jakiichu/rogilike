@@ -68,7 +68,26 @@ func run() -> void:
             g.frame = g.sim.step(pos,true,2|32)
             if g.frame.evacuation: break
         check(g.frame.evacuation and not g.frame.complete,"defeat opens exit %d" % seed_value)
+        var first_ticks: int = g.frame.ticks
+        var carried: int = g.frame.coins
+        for floor_id in [2,3]:
+            g.buttons = 8
+            g.tick()
+            check(g.frame.floor==floor_id and not scene.fight.finished and not g.frame.generator,"next floor %d" % floor_id)
+            check(g.yard!=g.fixed_yard and hero.position==Vector3.ZERO and g.frame.coins==carried and g.frame.ticks==first_ticks,"new layout and carried progress")
+            check(g.frame.events.count(0)==11 and g.sites.markers.size()==11,"fresh sites")
+            await physics_frame
+            hero.position = g.yard.destination
+            pos = hero.position
+            pos.y = 0
+            g.frame = g.sim.step(pos,true,8)
+            for i in 3000:
+                g.frame = g.sim.step(pos,true,2|32)
+                if g.frame.evacuation: break
+            check(g.frame.evacuation,"next boss defeated")
+            first_ticks = g.frame.ticks
+            carried = g.frame.coins
         g.buttons = 8
         g.tick()
-        check(g.frame.complete and scene.fight.finished,"manual evacuation %d" % seed_value)
+        check(g.frame.complete and scene.fight.finished,"final evacuation %d" % seed_value)
     quit(1 if failed else 0)

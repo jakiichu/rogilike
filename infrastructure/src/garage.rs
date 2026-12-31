@@ -1,5 +1,5 @@
 use super::combat::{input, snapshot};
-use goblin_sim::application::garage::Garage;
+use goblin_sim::application::garage::{FLOORS, Garage};
 use goblin_sim::domain::encounter::Encounter;
 use godot::prelude::*;
 
@@ -13,17 +13,7 @@ struct GarageSim {
 impl GarageSim {
     #[func]
     fn explore(&mut self, seed: u32) -> VarDictionary {
-        use goblin_sim::domain::district::{HALF, STEP, WIDTH};
-        let m = self.game.explore(seed.into());
-        let centers: PackedVector3Array = m
-            .islands
-            .iter()
-            .map(|s| Vector3::from_array(s.center))
-            .collect();
-        let kinds: PackedByteArray = m.islands.iter().map(|s| s.kind).collect();
-        let links: PackedInt32Array = m.links.iter().flatten().map(|&i| i as i32).collect();
-        let pads: PackedVector2Array = m.pads.iter().map(|&[x, z]| Vector2::new(x, z)).collect();
-        vdict! {"centers":centers,"kinds":kinds,"links":links,"pads":pads,"exit":m.exit as i32,"half":HALF,"width":WIDTH,"step":STEP}
+        district_plan(self.game.explore(seed.into()))
     }
     #[func]
     fn artifact_tiers(&self) -> PackedByteArray {
@@ -41,7 +31,7 @@ impl GarageSim {
             .map(|s| {
                 vdict! {
                     "at":Vector2::new(s.at[0],s.at[1]),"price":s.kind.price(),
-                    "blueprint":s.kind.blueprint(),"enemies":s.kind.squad_size() as i32,"stars":s.kind.level(),"reward":s.kind.reward()
+                    "blueprint":s.kind.blueprint() && self.game.kit().blueprint==goblin_sim::domain::blueprint::Blueprint::None,"enemies":s.kind.squad_size() as i32,"stars":s.kind.level(),"reward":s.kind.reward()
                 }
             })
             .collect()
@@ -83,15 +73,22 @@ impl GarageSim {
     }
     #[func]
     fn step(&mut self, pos: Vector3, dash: bool, buttons: i32) -> VarDictionary {
+        let previous_floor = self.game.floor();
         self.game.advance(input(pos, dash, 0., 0), buttons as u16);
         let k = self.game.kit();
         let mut frame = snapshot(self.game.view());
+        frame.set("floor", self.game.floor());
+        frame.set("floors", FLOORS);
+        if self.game.floor() != previous_floor {
+            frame.set("next_map", district_plan(self.game.district().unwrap()));
+        }
         let timers: PackedFloat32Array = k.remaining.iter().map(|n| *n as f32 / 60.).collect();
         let variants: PackedByteArray = k.variants.iter().map(|v| u8::from(*v)).collect();
         if !self.game.home {
             use goblin_sim::domain::sites::State;
             let sites = &self.game.sites;
             frame.set("coins", sites.coins);
+            frame.set("capacity_left", k.artifacts.capacity_left());
             frame.set("nearby", sites.nearby.map_or(-1, |i| i as i32));
             if let Some(i) = sites.nearby {
                 let kind = sites.list[i].kind;
@@ -138,7 +135,10 @@ impl GarageSim {
             let (ticks, pad) = self.game.yard_status();
             frame.set("phase_seconds", ticks.div_ceil(60));
             frame.set("evacuation", self.game.evacuation_ready());
-            frame.set("at_exit", self.game.at_exit(pos.to_array()));
+            frame.set(
+                "at_exit",
+                previous_floor == self.game.floor() && self.game.at_exit(pos.to_array()),
+            );
             frame.set(
                 "hatch",
                 pad.map(|[x, z]| Vector2::new(x, z)).unwrap_or_default(),
@@ -195,4 +195,17 @@ impl GarageSim {
         frame.set("pulse", self.game.pulse);
         frame
     }
+}
+
+fn district_plan(m: &goblin_sim::domain::district::District) -> VarDictionary {
+    use goblin_sim::domain::district::{HALF, STEP, WIDTH};
+    let centers: PackedVector3Array = m
+        .islands
+        .iter()
+        .map(|s| Vector3::from_array(s.center))
+        .collect();
+    let kinds: PackedByteArray = m.islands.iter().map(|s| s.kind).collect();
+    let links: PackedInt32Array = m.links.iter().flatten().map(|&i| i as i32).collect();
+    let pads: PackedVector2Array = m.pads.iter().map(|&[x, z]| Vector2::new(x, z)).collect();
+    vdict! {"centers":centers,"kinds":kinds,"links":links,"pads":pads,"exit":m.exit as i32,"half":HALF,"width":WIDTH,"step":STEP}
 }

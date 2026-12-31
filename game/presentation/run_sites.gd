@@ -90,9 +90,12 @@ func hint(frame: Dictionary, key: String) -> String:
     var odds := "   •   Редкий или лучше %.0f%% за предмет" % frame.rare_chance
     if frame.rare_chance==100: odds = "   •   Минимум один редкий или лучше"
     if frame.legendary_only: odds = "   •   Минимум один легендарный"
+    if not site.stars and frame.capacity_left<site.reward:
+        return "Не хватает места для всей награды   •   Монеты останутся у тебя"
+    if not frame.capacity_left: odds = "   •   Артефакты собраны"
     if site.blueprint: odds = "   +   Контрабандный чертёж"
     if site.stars:
-        return key+"   Сирена "+"★".repeat(site.stars)+"   •   Врагов %d   •   Артефакты ×%d" % [site.enemies,site.reward]+odds
+        return key+"   Сирена "+"★".repeat(site.stars)+"   •   Врагов %d   •   Артефакты ×%d" % [site.enemies,mini(site.reward,frame.capacity_left)]+odds
     var title := "Ржавый ящик" if site.reward==1 else "Бронесундук"
     if frame.coins<site.price: return title+"   •   Не хватает %d мон." % (site.price-frame.coins)+odds
     return key+"   "+title+"   •   %d мон.   •   Артефакты ×%d" % [site.price,site.reward]+odds

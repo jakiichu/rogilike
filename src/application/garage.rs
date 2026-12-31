@@ -8,7 +8,11 @@ use crate::domain::{
     weapon::{Gun, Weapon},
 };
 
+pub const FLOORS: u8 = 3;
+
 pub struct Garage {
+    run_seed: u64,
+    floor: u8,
     profile: Profile,
     pub combat: Combat,
     pub sites: Sites,
@@ -20,6 +24,8 @@ pub struct Garage {
 impl Default for Garage {
     fn default() -> Self {
         let mut g = Self {
+            run_seed: 0,
+            floor: 0,
             profile: Profile::default(),
             sites: Sites::default(),
             combat: Combat::arena(false),
@@ -37,6 +43,8 @@ impl Garage {
         self.enter_seeded(home, 0);
     }
     pub fn enter_seeded(&mut self, home: bool, seed: u64) {
+        self.floor = u8::from(!home);
+        self.run_seed = seed;
         let old = self.combat.0.players[0].kit.take().unwrap_or_default();
         let kit = Kit {
             talents: self.profile.learned(),
@@ -73,6 +81,28 @@ impl Garage {
         self.combat.0.generate_district(seed);
         self.sites = Sites::generate(seed, self.combat.0.district());
         self.combat.0.district().unwrap()
+    }
+    pub fn floor(&self) -> u8 {
+        self.floor
+    }
+    pub fn district(&self) -> Option<&crate::domain::district::District> {
+        self.combat.0.district()
+    }
+    fn leave_floor(&mut self) {
+        if self.floor == FLOORS {
+            self.combat.0.evacuate();
+            self.combat.0.impacts.clear();
+            return;
+        }
+        // Derive layouts from the start seed, independent of combat and loot rolls.
+        let seed = self
+            .run_seed
+            .wrapping_add(u64::from(self.floor).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        self.floor += 1;
+        self.combat.0.next_district(seed);
+        let coins = self.sites.coins;
+        self.sites = Sites::generate(seed, self.district());
+        self.sites.coins = coins;
     }
     pub fn profile(&self) -> Profile {
         self.profile
@@ -164,12 +194,15 @@ impl Garage {
             self.sites.focus(input.position);
             if buttons & USE != 0 && self.combat.0.at_exit(input.position) {
                 if self.combat.0.evacuation_ready() {
-                    self.combat.0.evacuate();
-                    self.combat.0.impacts.clear();
+                    self.leave_floor();
                     return;
                 }
                 self.combat.0.start_generator();
             } else if buttons & USE != 0
+                && self.sites.nearby.is_some_and(|id| {
+                    let kind = self.sites.list[id].kind;
+                    kind.price() == 0 || self.kit().artifacts.capacity_left() >= kind.reward()
+                })
                 && let Some((id, kind)) = self.sites.interact()
             {
                 if let Kind::Siren(level) = kind {
@@ -245,7 +278,7 @@ impl Garage {
                         site.state = State::Done;
                         if player.hp > 0 {
                             site.kind.grant(&mut kit.artifacts);
-                            if site.kind.blueprint() {
+                            if site.kind.blueprint() && kit.blueprint == Blueprint::None {
                                 kit.blueprint = Blueprint::Pending;
                             }
                         }
@@ -274,6 +307,113 @@ impl Garage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lift_keeps_build_and_run_progress_but_not_old_targets() {
+        let mut game = Garage::default();
+        game.configure(WEAPON, 2);
+        game.configure(BOOTS, 1);
+        game.configure(5, 3);
+        game.explore(1234);
+        let mut layouts = Vec::new();
+        for floor in 1..=FLOORS {
+            let map = game.district().unwrap();
+            let [x, _, z] = map.islands[map.exit].center;
+            assert!(!layouts.contains(&map.islands));
+            layouts.push(map.islands.clone());
+            assert_eq!(game.floor(), floor);
+            let mut input = CombatInput {
+                position: [x, 0., z],
+                dashing: true,
+                slam: Some((200., 5000)),
+            };
+            game.advance(input, USE);
+            assert!(game.evacuation_ready());
+            let player = &mut game.combat.0.players[0];
+            if floor == 1 {
+                player.hp = 41;
+                let k = player.kit.as_mut().unwrap();
+                k.blueprint = Blueprint::Pending;
+                k.artifacts.stacks[crate::domain::artifacts::GEAR] = 2;
+                k.remaining = [10, 20, 30, 40];
+                k.shield = 25;
+                k.belt.active[3] = 90;
+                k.belt.cooldown[3] = 800;
+                k.charge = 16;
+                k.explosions.push((2., 3.));
+            }
+            let kills = game.view().kills;
+            let xp = game.view().xp;
+            let coins = game.sites.coins;
+            let ticks = game.view().ticks;
+            input.slam = None;
+            game.advance(input, USE);
+            assert_eq!(game.view().complete, floor == FLOORS);
+            assert_eq!(
+                (
+                    game.view().kills,
+                    game.view().xp,
+                    game.sites.coins,
+                    game.view().ticks
+                ),
+                (kills, xp, coins, ticks)
+            );
+            let k = game.kit();
+            assert_eq!(
+                (game.view().hp, k.gun, k.variants[0], k.belt.slots[0]),
+                (41, Gun::Ratchet, true, 3)
+            );
+            assert_eq!(k.artifacts.stacks[crate::domain::artifacts::GEAR], 2);
+            if floor == 1 {
+                assert_eq!(
+                    (k.remaining, k.shield, k.belt.active[3], k.belt.cooldown[3]),
+                    ([10, 20, 30, 40], 25, 90, 800)
+                );
+                assert!(k.explosions.is_empty() && k.charge == 0);
+                assert!(game.choose_blueprint(0));
+            } else {
+                assert_eq!(k.blueprint, Blueprint::Fan);
+            }
+        }
+        game.explore(1234);
+        assert_eq!(game.floor(), 1);
+        assert_eq!(game.sites.coins, 0);
+        assert_eq!(game.kit().blueprint, Blueprint::None);
+        for map in layouts {
+            assert_eq!(game.district().unwrap().islands, map);
+            game.leave_floor();
+        }
+    }
+
+    #[test]
+    fn repeat_siren_preserves_conversion_and_full_collection_blocks_spending() {
+        let mut game = Garage::default();
+        game.enter(false);
+        let k = game.combat.0.players[0].kit.as_mut().unwrap();
+        k.blueprint = Blueprint::Chain;
+        k.artifacts.stacks.fill(3);
+        game.sites.coins = 100;
+        for id in [0, 6, 10] {
+            let [x, z] = game.sites.list[id].at;
+            game.advance(
+                CombatInput {
+                    position: [x, 0., z],
+                    dashing: true,
+                    slam: Some((200., 5000)),
+                },
+                USE,
+            );
+            assert_eq!(
+                game.sites.list[id].state,
+                if id == 10 { State::Done } else { State::Ready }
+            );
+        }
+        assert_eq!(
+            game.sites.coins,
+            100 + game.view().kills as u32 * COINS_PER_KILL
+        );
+        assert_eq!(game.kit().blueprint, Blueprint::Chain);
+    }
 
     #[test]
     fn purchases_validate_money_range_and_reset() {
@@ -414,7 +554,7 @@ mod tests {
         assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 5);
     }
     #[test]
-    fn yard_moving_player_can_finish_and_keep_three_points() {
+    fn moving_player_keeps_coins_and_talent_points_across_floors() {
         let mut game = Garage::default();
         game.configure(WEAPON, 2);
         game.enter(false);
@@ -455,7 +595,8 @@ mod tests {
         assert!(game.evacuation_ready());
         exit.slam = None;
         game.advance(exit, USE);
-        assert!(game.view().complete);
+        assert_eq!(game.floor(), 2);
+        assert!(!game.view().complete);
         assert!(game.view().kills >= 32);
         assert_eq!(
             game.kit().artifacts.stacks,

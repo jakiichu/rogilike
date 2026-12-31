@@ -42,6 +42,10 @@ impl Artifacts {
         }
     }
 
+    pub fn capacity_left(&self) -> u8 {
+        self.stacks.iter().map(|n| CAP - n).sum()
+    }
+
     pub fn pool(&self, weights: [u8; 4], minimum: Rarity) -> [u8; 4] {
         let mut available = [0; 4];
         for (rarity, n) in TIERS.iter().zip(self.stacks) {

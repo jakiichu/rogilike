@@ -11,6 +11,7 @@ const District = preload("res://presentation/district.gd")
 var fixed_yard := preload("res://presentation/foundry_yard.gd").new()
 var yard := fixed_yard
 var map_seed := -1
+var starts_in_yard := false
 var requested_seed := -1
 var sites := preload("res://presentation/run_sites.gd").new()
 var radar := preload("res://presentation/yard_radar.gd").new()
@@ -189,24 +190,33 @@ func restore_floor() -> void:
     arena.base_floor.show()
     arena.base_floor.collision_layer = 1
 
-func enter(lobby: bool, generation := -1) -> void:
+func enter(lobby: bool, generation := -1, replay_yard := false) -> void:
     active = true
     home = lobby
     buttons = 0
     frame = {}
     rewards.clear()
     notice_ticks = 0
+    var plan := {}
+    if home:
+        sim.enter(true,0)
+    else:
+        starts_in_yard = generation<0 or replay_yard
+        map_seed = randi() if generation<0 else generation
+        if starts_in_yard: sim.enter(false,map_seed)
+        else: plan = sim.explore(map_seed)
+    load_floor(plan)
+    tick()
+
+func load_floor(plan: Dictionary) -> void:
     restore_floor()
-    if not home and generation>=0:
-        map_seed = generation
+    if not plan.is_empty():
         var district := District.new()
         arena.add_child(district)
-        district.build_map(arena,sim,sim.explore(map_seed))
+        district.build_map(arena,sim,plan)
         yard = district
         arena.base_floor.hide()
         arena.base_floor.collision_layer = 0
-    else:
-        sim.enter(home,randi())
     arena.training = false
     arena.playing = true
     arena.upgraded = false
@@ -230,7 +240,7 @@ func enter(lobby: bool, generation := -1) -> void:
     arena.cam.pitch = 0.43
     arena.cam.follow(arena.hero,0)
     arena.cam.reset_physics_interpolation()
-    tick()
+    arena.hero.reset_physics_interpolation()
 
 func leave() -> void:
     active = false
@@ -316,7 +326,7 @@ func command(event: InputEvent) -> bool:
             if not home: buttons |= 8
         KEY_F9: enter(false,randi())
         KEY_F10:
-            if map_seed>=0: enter(false,map_seed)
+            if map_seed>=0: enter(false,map_seed,starts_in_yard)
         KEY_T:
             if home:
                 open_inventory()
@@ -344,7 +354,14 @@ func tick() -> void:
     var old_events: PackedInt32Array = frame.get("events",PackedInt32Array())
     var old_stacks: PackedByteArray = frame.get("artifacts",PackedByteArray())
     var fighting: bool = frame.get("boss_index",-1)>=0
+    var room: int = frame.get("capacity_left",0)
     frame = sim.step(pos,hero.dashed_this_tick,buttons)
+    if frame.has("next_map"):
+        load_floor(frame.next_map)
+        old_events = PackedInt32Array()
+        rewards.clear()
+        rewards.append({"text":"Этаж %d / %d    •    Сборка сохранена    •    %d ОЗ    •    %d мон." % [frame.floor,frame.floors,frame.hp,frame.coins],"color":Color("50ffc0")})
+        notice_ticks = 150
     if fighting and frame.boss_index<0 and frame.hp>0:
         rewards.push_front({"text":"Клепатор уничтожен    •    Вернись к выходу","color":Color("50ffc0")})
         notice_ticks = 180
@@ -352,7 +369,10 @@ func tick() -> void:
         if old_events[i]==0 and frame.events[i]>0:
             rewards.append({"text":"Сирена включена    •    Уничтожь отряд со звёздами"})
         elif old_events[i]>0 and frame.events[i]<0 and frame.hp>0:
-            var reward := "Отряд уничтожен    •    Артефакты ×%d" % sites.sites[i].reward
+            var amount := mini(room,sites.sites[i].reward)
+            room -= amount
+            var reward := "Отряд уничтожен"
+            if amount: reward += "    •    Артефакты ×%d" % amount
             if sites.sites[i].blueprint: reward += "    +    Чертёж в инвентаре"
             rewards.append({"text":reward})
     for i in old_stacks.size():
@@ -400,6 +420,8 @@ func tick() -> void:
     else:
         guardian.refresh(fight,hero,frame)
         fight.exit_marker.visible = frame.evacuation
+        if frame.evacuation:
+            fight.exit_marker.get_child(0).text = "ЭТАЖ %d" % (frame.floor+1) if frame.floor<frame.floors else "ЭВАКУАЦИЯ"
     if fight.finished: fight.banner.text = ("Эвакуация успешна!" if frame.complete else "Гоблин погиб") + "   •   R / Back   В гараж"
     render()
 
@@ -435,7 +457,9 @@ func render() -> void:
         hint = sites.hint(frame,"E / △" if pad.playstation else "E / Y")
     var at_exit: bool = not home and frame.at_exit and not arena.fight.finished
     if at_exit:
-        if frame.evacuation: hint = ("E / △" if pad.playstation else "E / Y")+"   Эвакуироваться"
+        if frame.evacuation:
+            hint = "E / △" if pad.playstation else "E / Y"
+            hint += "   На этаж %d   •   Сборка и ОЗ сохранятся" % (frame.floor+1) if frame.floor<frame.floors else "   Эвакуироваться"
         elif frame.boss_index>=0: hint = "Уничтожь Клепатора"
         elif sites.active: hint = "Сначала закончи активные сирены"
         else: hint = ("E / △" if pad.playstation else "E / Y")+"   Запустить генератор   •   Вызвать Клепатора"
@@ -473,7 +497,7 @@ func render() -> void:
         info = "%s   •   Врагов %d" % [yard.sector(arena.hero.position.z,arena.hero.position.x),frame.remaining]
         if frame.evacuation: info += "   •   Выход открыт"
         elif not frame.generator: info += "   •   Генератор %d м" % roundi(yard.destination.distance_to(arena.hero.position))
-        if yard!=fixed_yard: info += "\nSeed %d    •    F9 новая   /   F10 повтор" % map_seed
+        info += "\nЭтаж %d / %d    •    Seed %d    •    F10 заново" % [frame.floor,frame.floors,map_seed]
         info += "\nМонеты   %d    •    Убито %d    •    R / Back   В гараж" % [frame.coins,frame.kills]
         if sites.active: info += "\nСирены · врагов осталось"+sites.active
     info += "\nАвтоатака     C / "+skill+"   Навык оружия"

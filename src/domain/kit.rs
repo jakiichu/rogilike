@@ -91,6 +91,18 @@ pub struct Kit {
     pub target: (f32, f32),
 }
 impl Kit {
+    // Carry cooldowns, consumable effects and the entire artifact RNG stream.
+    // Attacks targeting the previous map cannot cross the lift.
+    pub(crate) fn leave_floor(&mut self) {
+        self.explosions.clear();
+        self.charge = 0;
+        self.streak = 0;
+        self.extra_hits = 0;
+        self.pending = None;
+        self.cast = None;
+        self.target = (0., 0.);
+    }
+
     pub fn weapon(&self) -> Weapon {
         let gun = self.gun;
         let mut weapon = Weapon::assemble(gun, [None; 3], None);
