@@ -2,10 +2,15 @@ extends Node3D
 # Rigged goblin loaded from a GLB at runtime through GLTFDocument. The project
 # already reads PNG art directly from res://, so the model also skips the editor
 # import step and works as soon as the file sits in art/models.
+# Clips are retargeted from Quaternius' CC0 Universal Animation Library.
 
 const MODEL_PATH := "res://art/models/goblin_rigged.glb"
-const LOOPS := ["Goblin_Idle", "Goblin_Run", "Goblin_WallRun", "Goblin_Fall", "Goblin_Slide"]
+const LOOPS := ["Idle", "Jog", "Run", "Air", "Slide"]
 const FADE := 0.08
+const LAND_TIME := 0.34
+const ROLL_TIME := 0.42
+const SLIDE_START_TIME := 0.36
+const SLIDE_EXIT_TIME := 0.32
 
 var loaded := false
 var player: AnimationPlayer
@@ -13,6 +18,13 @@ var clips := {}       # short name ("Run") -> real animation name
 var clip := ""
 var rate := 1.0
 var body  # Runner; untyped so movement fields can be read without a compile cycle
+var land_timer := 0.0
+var roll_timer := 0.0
+var slide_timer := 0.0
+var slide_exit_timer := 0.0
+var was_grounded := true
+var was_dashing := false
+var was_sliding := false
 
 func _init() -> void:
     if not FileAccess.file_exists(MODEL_PATH):
@@ -64,19 +76,72 @@ func play(short: String, speed := 1.0, restart := false) -> void:
 func current() -> String:
     return clip
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
     if player == null or body == null:
         return
+    var grounded: bool = body.is_on_floor()
+    var landed: bool = grounded and not was_grounded
+    if landed:
+        land_timer = LAND_TIME
+    elif grounded:
+        land_timer = maxf(0.0, land_timer - delta)
+    var took_off: bool = not grounded and was_grounded
+    if took_off:
+        roll_timer = 0.0
+    was_grounded = grounded
+
+    var dashing: bool = body.dash_left > 0
+    var dash_started: bool = dashing and not was_dashing
+    if dash_started:
+        roll_timer = ROLL_TIME
+    elif roll_timer > 0.0:
+        roll_timer = maxf(0.0, roll_timer - delta)
+    was_dashing = dashing
+
+    var sliding: bool = body.sliding
+    var slide_started: bool = sliding and not was_sliding
+    if slide_started:
+        slide_timer = SLIDE_START_TIME
+        slide_exit_timer = 0.0
+    elif sliding:
+        slide_timer = maxf(0.0, slide_timer - delta)
+    elif was_sliding:
+        slide_exit_timer = SLIDE_EXIT_TIME
+    elif slide_exit_timer > 0.0:
+        slide_exit_timer = maxf(0.0, slide_exit_timer - delta)
+    was_sliding = sliding
+
     var flat := Vector2(body.velocity.x, body.velocity.z).length()
+
     if body.slamming:
-        play("Fall", 1.0)
+        play("Air", 1.4)
     elif body.running_wall:
-        play("WallRun", 1.0)
-    elif body.sliding or body.dash_left > 0:
-        play("Slide", 1.0)
-    elif not body.is_on_floor():
-        play("Jump" if body.velocity.y > 0.0 else "Fall", 1.0)
+        play("Run", 1.1)
+    elif not grounded and body.velocity.y > 2.0:
+        play("Jump", 2.0, took_off)
+    elif dashing or roll_timer > 0.0:
+        # Dash lasts 0.16 s; stretch the roll over ROLL_TIME so the tumble reads.
+        play("Roll", clip_length("Roll") / ROLL_TIME, dash_started)
+    elif sliding:
+        if slide_timer > 0.0:
+            # Brief entry drop before the looping slide pose.
+            play("SlideStart", 1.0, slide_started)
+        else:
+            play("Slide", 1.0)
+    elif slide_exit_timer > 0.0:
+        play("SlideExit", clip_length("SlideExit") / SLIDE_EXIT_TIME, slide_exit_timer >= SLIDE_EXIT_TIME)
+    elif not grounded:
+        play("Air", 1.0)
+    elif land_timer > 0.0:
+        play("Land", 1.5, landed)
     elif flat > 1.0:
-        play("Run", clampf(flat / 10.0, 0.6, 2.2))
+        # Jog below ~12 m/s, full sprint above it.
+        var sprint := flat > 12.0
+        play("Run" if sprint else "Jog", clampf(flat / (10.0 if sprint else 6.0), 0.8, 1.6))
     else:
         play("Idle", 1.0)
+
+func clip_length(short: String) -> float:
+    if player == null or not clips.has(short):
+        return 1.0
+    return maxf(0.05, player.get_animation(clips[short]).length)
