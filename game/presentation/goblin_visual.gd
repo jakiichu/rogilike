@@ -9,6 +9,8 @@ const LOOPS := ["Idle", "Jog", "Run", "Air", "Slide"]
 const FADE := 0.08
 const LAND_TIME := 0.34
 const ROLL_TIME := 0.42
+const SLIDE_START_TIME := 0.36
+const SLIDE_EXIT_TIME := 0.32
 
 var loaded := false
 var player: AnimationPlayer
@@ -18,8 +20,11 @@ var rate := 1.0
 var body  # Runner; untyped so movement fields can be read without a compile cycle
 var land_timer := 0.0
 var roll_timer := 0.0
+var slide_timer := 0.0
+var slide_exit_timer := 0.0
 var was_grounded := true
 var was_dashing := false
+var was_sliding := false
 
 func _init() -> void:
     if not FileAccess.file_exists(MODEL_PATH):
@@ -92,6 +97,20 @@ func _physics_process(delta: float) -> void:
     elif roll_timer > 0.0:
         roll_timer = maxf(0.0, roll_timer - delta)
     was_dashing = dashing
+
+    var sliding: bool = body.sliding
+    var slide_started: bool = sliding and not was_sliding
+    if slide_started:
+        slide_timer = SLIDE_START_TIME
+        slide_exit_timer = 0.0
+    elif sliding:
+        slide_timer = maxf(0.0, slide_timer - delta)
+    elif was_sliding:
+        slide_exit_timer = SLIDE_EXIT_TIME
+    elif slide_exit_timer > 0.0:
+        slide_exit_timer = maxf(0.0, slide_exit_timer - delta)
+    was_sliding = sliding
+
     var flat := Vector2(body.velocity.x, body.velocity.z).length()
 
     if body.slamming:
@@ -103,8 +122,14 @@ func _physics_process(delta: float) -> void:
     elif dashing or roll_timer > 0.0:
         # Dash lasts 0.16 s; stretch the roll over ROLL_TIME so the tumble reads.
         play("Roll", clip_length("Roll") / ROLL_TIME, dash_started)
-    elif body.sliding:
-        play("Slide", 1.0)
+    elif sliding:
+        if slide_timer > 0.0:
+            # Brief entry drop before the looping slide pose.
+            play("SlideStart", 1.0, slide_started)
+        else:
+            play("Slide", 1.0)
+    elif slide_exit_timer > 0.0:
+        play("SlideExit", clip_length("SlideExit") / SLIDE_EXIT_TIME, slide_exit_timer >= SLIDE_EXIT_TIME)
     elif not grounded:
         play("Air", 1.0)
     elif land_timer > 0.0:
