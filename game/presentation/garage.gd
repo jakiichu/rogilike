@@ -24,6 +24,10 @@ var buttons := 0
 var frame := {}
 var cards := []
 var prompt := Label.new()
+const THREATS := ["Низкая","Умеренная","Высокая","Тяжёлая","Критическая","Экстрим"]
+const HEAT := ["65efba","aee96c","ffdb68","ff994d","ff6356","ff4378"]
+var timer := Label.new()
+var stages: Array[ColorRect] = []
 var rewards: Array[Dictionary] = []
 var notice_ticks := 0
 var overlay := CanvasLayer.new()
@@ -111,6 +115,23 @@ func build(scene) -> void:
         card.add_theme_stylebox_override("normal",style)
         overlay.add_child(card)
         cards.append(card)
+    timer.theme = arena.ui_theme
+    timer.position = Vector2(544,16)
+    timer.size = Vector2(300,78)
+    timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    timer.add_theme_font_size_override("font_size",18)
+    var panel := StyleBoxFlat.new()
+    panel.bg_color = Color("101e2af5")
+    panel.content_margin_top = 5
+    panel.set_corner_radius_all(7)
+    timer.add_theme_stylebox_override("normal",panel)
+    overlay.add_child(timer)
+    for i in THREATS.size():
+        var bar := ColorRect.new()
+        bar.position = Vector2(10+47*i,65)
+        bar.size = Vector2(44,4)
+        timer.add_child(bar)
+        stages.append(bar)
     prompt.position = Vector2(0,546)
     prompt.size.x = 1280
     prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -364,7 +385,8 @@ func tick() -> void:
             fight.trace(hero.position+Vector3.UP,frame.target,0.0 if frame.gun==2 else 5.0)
             fight.splash(frame.target,0.8)
     if home: fight.banner.text = ""
-    if fight.finished: fight.banner.text = ("Цех зачищен!" if frame.complete else "Гоблин погиб") + "   •   R / Back   В гараж"
+    else: fight.exit_marker.visible = frame.evacuation
+    if fight.finished: fight.banner.text = ("Эвакуация успешна!" if frame.complete else "Гоблин погиб") + "   •   R / Back   В гараж"
     render()
 
 func render() -> void:
@@ -397,14 +419,27 @@ func render() -> void:
     elif not arena.fight.finished: hint = "I / "+menu+"   Инвентарь"
     if not home and frame.nearby>=0 and not arena.fight.finished:
         hint = sites.hint(frame,"E / △" if pad.playstation else "E / Y")
-    var show_reward: bool = notice_ticks>0 and (home or frame.nearby<0)
+    var at_exit: bool = not home and frame.at_exit and not arena.fight.finished
+    if at_exit:
+        if frame.evacuation: hint = ("E / △" if pad.playstation else "E / Y")+"   Эвакуироваться"
+        elif sites.active: hint = "Для эвакуации закончи активные сирены"
+        else: hint = "Эвакуация откроется на 01:00"
+    var show_reward: bool = notice_ticks>0 and not at_exit and (home or frame.nearby<0)
     prompt.text = rewards[0].text if show_reward else hint
     prompt.modulate = rewards[0].get("color",Color("ffcf78")) if show_reward else Color.WHITE
     var info := "ГАРАЖ   /   01     •     0   Полигон"
+    timer.visible = not home
     if not home:
-        var status := "Натиск %d / 3   •   %d с" % [frame.group,frame.spawn_seconds]
-        if frame.spawn_seconds==0: status = "К выходу" if frame.complete else "Добей роботов"
-        info = "%s   •   %s   •   Врагов %d" % [yard.sector(arena.hero.position.z,arena.hero.position.x),status,frame.remaining]
+        var level: int = frame.group-1
+        var seconds: int = int(frame.ticks/60)
+        var next: int = frame.phase_seconds
+        timer.text = "%02d:%02d    •    %s" % [int(seconds/60),seconds%60,THREATS[level]]
+        timer.text += "\nРост угрозы через %d:%02d" % [int(next/60),next%60] if next else "\nМаксимальная угроза"
+        timer.add_theme_color_override("font_color",Color(HEAT[level]))
+        for i in stages.size():
+            stages[i].color = Color(HEAT[i]) if i<=level else Color("374959")
+        info = "%s   •   Врагов %d" % [yard.sector(arena.hero.position.z,arena.hero.position.x),frame.remaining]
+        if frame.evacuation: info += "   •   Выход открыт"
         if yard!=fixed_yard: info += "\nSeed %d    •    F9 новая   /   F10 повтор" % map_seed
         info += "\nМонеты   %d    •    Убито %d    •    R / Back   В гараж" % [frame.coins,frame.kills]
         if sites.active: info += "\nСирены · врагов осталось"+sites.active

@@ -42,4 +42,19 @@ func run() -> void:
     check(not g.yard.collision_layer and not g.radar.visible and scene.rails.collision_layer==1,"restore garage")
     g.enter(false)
     check(g.yard.visible and g.radar.visible and scene.fight.yard==g.yard,"re-enter yard")
+    for seed_value in [-1,1234]:
+        g.enter(false,seed_value)
+        hero.position = g.yard.destination
+        var pos: Vector3 = hero.position
+        pos.y = 0
+        g.frame = g.sim.step(pos,true,8)
+        check(g.frame.at_exit and not g.frame.complete,"early exit blocked %d" % seed_value)
+        for i in 3600: g.frame = g.sim.step(pos,true,0)
+        check(g.frame.evacuation and not g.frame.complete,"optional exit %d" % seed_value)
+        for i in 3600: g.frame = g.sim.step(pos,true,0)
+        g.render()
+        check(g.frame.group==2 and "02:00" in g.timer.text,"threat rises %d" % seed_value)
+        g.buttons = 8
+        g.tick()
+        check(g.frame.complete and scene.fight.finished and g.frame.remaining>0,"evacuate under pressure %d" % seed_value)
     quit(1 if failed else 0)

@@ -1,8 +1,5 @@
 //! Playable encounter, separate from the constant-load benchmark.
-use super::{
-    HZ, Pos,
-    reinforcements::{DURATION, Reinforcements},
-};
+use super::{HZ, Pos, reinforcements::Reinforcements};
 const GROUPS: [usize; 3] = [6, 10, 16];
 use super::player::Player;
 use crate::domain::weapon::Weapon;
@@ -143,24 +140,45 @@ impl Encounter {
     }
     pub fn yard_status(&self) -> (u32, Option<[f32; 2]>) {
         (
-            DURATION.saturating_sub(self.ticks),
+            Reinforcements::until_next(self.ticks),
             self.yard
                 .as_ref()
                 .and_then(|r| r.pending)
                 .map(|p| [p.x, p.y]),
         )
     }
+    pub(crate) fn evacuation_ready(&self) -> bool {
+        self.yard.is_some()
+            && self.ticks >= 60 * HZ
+            && !self.bots.iter().any(|b| b.hp > 0 && b.event.is_some())
+    }
+    pub(crate) fn at_exit(&self, [x, height, z]: [f32; 3]) -> bool {
+        let [ex, _, ez] = self
+            .district()
+            .map_or([0., 6., -52.], |m| m.islands[m.exit].center);
+        height.abs() <= 0.2 && (x - ex).powi(2) + (z - ez).powi(2) <= 4.
+    }
+    pub(crate) fn evacuate(&mut self) {
+        if let Some(yard) = &mut self.yard {
+            yard.evacuated = true;
+            yard.pending = None;
+            self.countdown = 0;
+        }
+    }
     fn spawn_pair(&mut self, pad: Pos) {
-        for dx in [-0.95, 0.95] {
-            let index = self.kills + self.remaining();
+        let yard = self.yard.as_mut().unwrap();
+        yard.pairs += 1;
+        let every = Reinforcements::pressure(self.ticks).heavy_every;
+        let heavy = every > 0 && yard.pairs.is_multiple_of(every);
+        for (dx, interceptor) in [(-0.95, false), (0.95, true)] {
             let mut bot = Bot::new(
                 Pos {
                     x: pad.x + dx,
                     ..pad
                 },
-                self.group > 1 && index.is_multiple_of(5),
+                heavy && !interceptor,
             );
-            bot.interceptor = bot.max_hp == 100 && index % 2 == 1;
+            bot.interceptor = interceptor;
             self.insert_bot(bot);
         }
     }
@@ -241,12 +259,10 @@ impl Encounter {
         self.bots.push(bot);
     }
     pub fn cleared(&self) -> bool {
-        let done = if self.yard.is_some() {
-            self.ticks >= DURATION
-        } else {
-            self.group == self.groups.len()
-        };
-        done && self.remaining() == 0
+        if let Some(yard) = &self.yard {
+            return yard.evacuated;
+        }
+        self.group == self.groups.len() && self.remaining() == 0
     }
     pub fn remaining(&self) -> usize {
         self.bots.iter().filter(|b| b.hp > 0).count()
@@ -472,14 +488,22 @@ impl Encounter {
                 .iter()
                 .filter(|b| b.hp > 0 && b.event.is_none())
                 .count();
-            if let Some(pad) = self
-                .yard
-                .as_mut()
-                .and_then(|r| r.update(self.ticks, inputs[0].pos(), alive, Self::yard_pads()))
-            {
+            if let Some(pad) = self.yard.as_mut().and_then(|r| {
+                r.update(
+                    self.ticks,
+                    inputs[0].pos(),
+                    motion[0],
+                    alive,
+                    Self::yard_pads(),
+                )
+            }) {
                 self.spawn_pair(pad);
             }
         }
+        let pressure = self
+            .yard
+            .as_ref()
+            .map(|_| Reinforcements::pressure(self.ticks));
         let district = self.yard.as_ref().and_then(|r| r.map.as_deref());
         let before = self.remaining();
         for bot in &mut self.bots {
@@ -519,7 +543,12 @@ impl Encounter {
                 };
                 let direction =
                     district.map_or(direction, |map| map.steer(bot.pos, inputs[target].pos()));
-                bot.pos = bot.pos.offset(direction.unit(), speed / HZ as f32);
+                let pace = if bot.event.is_some() {
+                    1.
+                } else {
+                    pressure.map_or(1., |p| p.speed)
+                };
+                bot.pos = bot.pos.offset(direction.unit(), speed * pace / HZ as f32);
             }
         }
         // Small groups allow pairwise separation. Telegraph centres stay fixed.
@@ -611,8 +640,12 @@ impl Encounter {
         }
         // The foundry press leads the player by 0.6 s, then locks its aim.
         let left = self.remaining();
-        if (self.hard || self.group >= 2) && left > 0 {
-            if self.countdown == 0 && self.ticks.is_multiple_of(210) {
+        let press_period = pressure
+            .map_or(if self.hard || self.group >= 2 { 210 } else { 0 }, |p| {
+                p.press_period
+            });
+        if press_period > 0 && left > 0 {
+            if self.countdown == 0 && self.ticks.is_multiple_of(press_period) {
                 let target = self.players.iter().position(|p| p.hp > 0).unwrap_or(leader);
                 let aim = inputs[target].pos().offset(motion[target], 36.);
                 let aim = self.district().map_or(aim, |m| m.constrain(aim));
@@ -752,7 +785,7 @@ mod tests {
             for _ in 0..3600 {
                 g.step([x, 0., z], true, None);
             }
-            assert_eq!(g.remaining(), 16);
+            assert_eq!(g.remaining(), 6);
             for b in &g.bots {
                 assert!(
                     b.pos.minus(Pos { x, y: z }).len2() < 8. * 8.,
@@ -763,28 +796,32 @@ mod tests {
         }
     }
     #[test]
-    fn yard_timer_caps_reuse_and_exit() {
+    fn yard_pressure_continues_after_ten_minutes() {
+        use super::super::reinforcements::PHASE;
         let mut g = Encounter::yard();
         g.players[0].weapon.damage = 0;
         let hero = [60., 0., 60.];
-        for tick in 1..=DURATION {
+        for tick in 1..=PHASE * 6 {
             let previous = g.yard_status().1;
             let spawned = g.remaining() + g.kills;
-            g.step(hero, true, (tick == 1800).then_some((200., 500)));
-            assert!(g.bots.len() <= [6, 10, 16][g.group - 1]);
-
+            g.step(hero, true, tick.is_multiple_of(1800).then_some((200., 500)));
+            let level = (tick / PHASE).min(5) as usize;
+            assert_eq!(g.group, level + 1);
+            assert!(g.bots.len() <= [6, 8, 10, 12, 14, 16][level]);
             if g.remaining() + g.kills > spawned {
                 let [x, z] = previous.unwrap();
                 assert!((14.0..=36.0).contains(&(x - 60.).hypot(z - 60.)));
             }
-            if tick == 1260 {
+            if tick == PHASE + 300 {
                 assert_eq!(g.strike, (59., 59.));
+            }
+            if tick % PHASE == 1700 {
+                assert_eq!(g.remaining(), 6 + 2 * level);
             }
             assert!(!g.cleared());
         }
-        assert_eq!(g.yard_status(), (0, None));
-        g.step(hero, true, Some((200., 500)));
-        assert!(g.cleared());
+        assert_eq!(g.yard_status().0, 0);
+        assert!(g.evacuation_ready());
     }
     #[test]
     fn yard_warns_again_if_player_reaches_hatch() {

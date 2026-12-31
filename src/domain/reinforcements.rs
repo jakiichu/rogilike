@@ -1,15 +1,51 @@
 //! Solo yard pacing. Dead robot slots are reused by the encounter.
 use super::{HZ, Pos};
 
-const PHASE: u32 = 20 * HZ;
-pub const DURATION: u32 = PHASE * 3;
+pub(super) const PHASE: u32 = 120 * HZ;
 const WARNING: u32 = 36;
-const PERIOD: [u32; 3] = [150, 108, 72];
-const LIMIT: [usize; 3] = [6, 10, 16];
+
+#[derive(Clone, Copy)]
+pub(super) struct Pressure {
+    period: u32,
+    pub limit: usize,
+    pub heavy_every: usize,
+    pub speed: f32,
+    pub press_period: u32,
+}
+
+impl Pressure {
+    const fn new(
+        period: u32,
+        limit: usize,
+        heavy_every: usize,
+        speed: f32,
+        press_period: u32,
+    ) -> Self {
+        Self {
+            period,
+            limit,
+            heavy_every,
+            speed,
+            press_period,
+        }
+    }
+}
+
+// One interceptor per pair. Every Nth pair also brings a heavy.
+const LEVELS: [Pressure; 6] = [
+    Pressure::new(150, 6, 0, 1.0, 0),
+    Pressure::new(120, 8, 4, 1.04, 300),
+    Pressure::new(96, 10, 3, 1.08, 270),
+    Pressure::new(78, 12, 3, 1.12, 240),
+    Pressure::new(60, 14, 2, 1.16, 210),
+    Pressure::new(48, 16, 2, 1.20, 180),
+];
 
 #[derive(Default)]
 pub(super) struct Reinforcements {
     pub map: Option<Box<super::district::District>>,
+    pub evacuated: bool,
+    pub pairs: usize,
     next: u32,
     serial: usize,
     pub pending: Option<Pos>,
@@ -17,18 +53,30 @@ pub(super) struct Reinforcements {
 
 impl Reinforcements {
     pub fn phase(ticks: u32) -> usize {
-        ((ticks / PHASE) as usize).min(2)
+        ((ticks / PHASE) as usize).min(LEVELS.len() - 1)
+    }
+
+    pub fn pressure(ticks: u32) -> Pressure {
+        LEVELS[Self::phase(ticks)]
+    }
+    pub fn until_next(ticks: u32) -> u32 {
+        if Self::phase(ticks) + 1 == LEVELS.len() {
+            0
+        } else {
+            PHASE - ticks % PHASE
+        }
     }
 
     pub fn update(
         &mut self,
         ticks: u32,
         hero: Pos,
+        motion: Pos,
         alive: usize,
         pads: impl Iterator<Item = [f32; 2]>,
     ) -> Option<Pos> {
-        let phase = Self::phase(ticks);
-        if ticks >= DURATION || alive + 2 > LIMIT[phase] {
+        let pressure = Self::pressure(ticks);
+        if self.evacuated || alive + 2 > pressure.limit {
             self.pending = None;
             return None;
         }
@@ -37,7 +85,7 @@ impl Reinforcements {
             if valid(pad) {
                 if ticks >= self.next {
                     self.pending = None;
-                    self.next = ticks + PERIOD[phase];
+                    self.next = ticks + pressure.period;
                     return Some(pad);
                 }
                 return None;
@@ -45,21 +93,85 @@ impl Reinforcements {
             // The player reached the marked hatch. Warn again at a different one.
             self.pending = None;
         }
-        if ticks + WARNING < self.next || ticks + WARNING >= DURATION {
+        if alive > 0 && ticks + WARNING < self.next {
             return None;
         }
-        // Rotate by the golden angle so successive attacks approach from different sides.
-        let aim = hero.offset(Pos::angle(self.serial as f32 * 2.399_963_1), 20.);
+        // A wipe skips the idle interval, but never skips the warning.
+        // Cut off sustained running every third arrival. Otherwise rotate the
+        // approach by the golden angle to avoid repeating the same hatch.
+        let moving = motion.len2() > (4. / HZ as f32).powi(2);
+        let direction = if moving && self.serial % 3 == 2 {
+            motion.unit()
+        } else {
+            Pos::angle(self.serial as f32 * 2.399_963_1)
+        };
+        let aim = hero.offset(direction, 24.);
         let score = |p: &Pos| p.minus(aim).len2();
-        let generated = self.map.as_ref();
-        self.pending = pads
-            .filter(|_| generated.is_none())
-            .chain(generated.into_iter().flat_map(|m| m.pads.iter().copied()))
-            .map(|[x, y]| Pos { x, y })
-            .filter(|&p| valid(p))
-            .min_by(|a, b| score(a).total_cmp(&score(b)));
+        let choose = |points: &mut dyn Iterator<Item = [f32; 2]>| {
+            points
+                .map(|[x, y]| Pos { x, y })
+                .filter(|&p| valid(p))
+                .min_by(|a, b| score(a).total_cmp(&score(b)))
+        };
+        self.pending = match &self.map {
+            Some(m) => choose(&mut m.pads.iter().copied()),
+            None => choose(&mut pads.into_iter()),
+        };
         self.serial += 1;
         self.next = ticks + WARNING;
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn intervals_shorten_but_warnings_stay_visible_after_a_wipe() {
+        for (i, period) in [150, 120, 96, 78, 60, 48].into_iter().enumerate() {
+            let mut r = Reinforcements::default();
+            let start = i as u32 * PHASE;
+            let mut arrivals = Vec::new();
+            for tick in start..=start + WARNING + period {
+                if r.update(
+                    tick,
+                    Pos::default(),
+                    Pos::default(),
+                    2,
+                    [[24., 0.]].into_iter(),
+                )
+                .is_some()
+                {
+                    arrivals.push(tick - start);
+                }
+            }
+            assert_eq!(arrivals, [WARNING, WARNING + period]);
+            for dt in 0..=WARNING {
+                let pad = r.update(
+                    start + WARNING + period + 1 + dt,
+                    Pos::default(),
+                    Pos::default(),
+                    0,
+                    [[24., 0.]].into_iter(),
+                );
+                assert_eq!(pad.is_some(), dt == WARNING);
+            }
+        }
+    }
+
+    #[test]
+    fn running_changes_the_approach_direction() {
+        let mut r = Reinforcements {
+            serial: 2,
+            ..Default::default()
+        };
+        r.update(
+            1,
+            Pos::default(),
+            Pos { x: 0., y: 0.2 },
+            2,
+            [[0., -24.], [0., 24.]].into_iter(),
+        );
+        assert_eq!(r.pending.unwrap().y, 24.);
     }
 }

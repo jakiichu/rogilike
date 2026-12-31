@@ -139,7 +139,7 @@ func run() -> void:
     pad(JOY_BUTTON_START)
     check(inv.visible,"start opens inventory")
     click(inv.go)
-    check(g.frame.spawn_seconds==60 and g.frame.remaining==4 and g.yard.warning.visible,"timed assault and hatch warning")
+    check(g.frame.phase_seconds==120 and g.timer.visible and not g.frame.evacuation and g.frame.remaining==4 and g.yard.warning.visible,"timed assault and hatch warning")
     check(g.yard.visible and scene.hero.arena_limit==60 and not scene.rails.collision_layer,"large yard enabled")
     if DisplayServer.get_name()!="headless":
         await RenderingServer.frame_post_draw

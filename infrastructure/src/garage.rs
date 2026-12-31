@@ -121,7 +121,9 @@ impl GarageSim {
             frame.set("events", PackedInt32Array::from(progress.as_slice()));
             frame.set("elites", elites);
             let (ticks, pad) = self.game.yard_status();
-            frame.set("spawn_seconds", ticks.div_ceil(60));
+            frame.set("phase_seconds", ticks.div_ceil(60));
+            frame.set("evacuation", self.game.evacuation_ready());
+            frame.set("at_exit", self.game.at_exit(pos.to_array()));
             frame.set(
                 "hatch",
                 pad.map(|[x, z]| Vector2::new(x, z)).unwrap_or_default(),

@@ -157,11 +157,19 @@ impl Garage {
         self.dash = 0.;
         self.pulse = 0.;
         let p = &mut self.combat.0.players[0];
-        if p.hp <= 0 {
+        if p.hp <= 0 || (!self.home && self.combat.0.cleared()) {
             return;
         }
         if !self.home {
             self.sites.focus(input.position);
+            if buttons & USE != 0
+                && self.combat.0.evacuation_ready()
+                && self.combat.0.at_exit(input.position)
+            {
+                self.combat.0.evacuate();
+                self.combat.0.impacts.clear();
+                return;
+            }
             if buttons & USE != 0
                 && let Some((id, kind)) = self.sites.interact()
             {
@@ -247,6 +255,12 @@ impl Garage {
             }
         }
     }
+    pub fn evacuation_ready(&self) -> bool {
+        self.combat.0.evacuation_ready()
+    }
+    pub fn at_exit(&self, position: [f32; 3]) -> bool {
+        self.combat.0.at_exit(position)
+    }
     pub fn yard_status(&self) -> (u32, Option<[f32; 2]>) {
         self.combat.0.yard_status()
     }
@@ -287,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn optional_siren_reopens_cleared_encounter() {
+    fn active_siren_blocks_evacuation_until_reward() {
         let mut game = Garage::default();
         game.enter(false);
         game.combat.0.ticks = 3600;
@@ -296,16 +310,20 @@ mod tests {
             ..Default::default()
         };
         game.advance(input, 0);
-        assert!(game.view().complete);
+        assert!(!game.view().complete);
+        assert!(game.combat.0.evacuation_ready());
         let [x, z] = game.sites.list[10].at;
         input.position = [x, 0., z];
         input.slam = None;
         game.advance(input, USE);
         assert!(!game.view().complete);
         assert_eq!(game.view().remaining, 5);
+        input.position = [0., 0., -52.];
+        game.advance(input, USE);
+        assert!(!game.view().complete);
         input.slam = Some((200., 1500));
         game.advance(input, 0);
-        assert!(game.view().complete);
+        assert!(game.combat.0.evacuation_ready());
         assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 2);
         assert_eq!(game.kit().blueprint, Blueprint::Pending);
         assert!(!game.choose_blueprint(3));
@@ -358,7 +376,8 @@ mod tests {
         }
         input.slam = Some((200., 1000));
         game.advance(input, 0);
-        assert!(game.view().complete);
+        assert!(!game.view().complete);
+        assert!(game.combat.0.evacuation_ready());
         assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 5);
     }
     #[test]
@@ -366,9 +385,9 @@ mod tests {
         let mut game = Garage::default();
         game.configure(WEAPON, 2);
         game.enter(false);
-        let mut totals = [0; 3];
+
         for tick in 1..=4500 {
-            let angle = (tick.min(3600) as f32) * 0.005;
+            let angle = (tick as f32) * 0.005;
             let t = (tick % 60) as f32 / 60.;
             let position = [
                 30. * angle.sin(),
@@ -383,15 +402,15 @@ mod tests {
                 },
                 2 | 4 | 32 | 64 | 128 | 256,
             );
-            let view = game.view();
-            if tick <= 3600 && tick % 1200 == 0 {
-                totals[tick / 1200 - 1] = view.kills + view.remaining;
-            }
-            if view.complete {
-                break;
-            }
         }
-        println!("Moving player, cumulative arrivals: {totals:?}");
+        assert!(!game.view().complete);
+        game.advance(
+            CombatInput {
+                position: [0., 0., -52.],
+                ..Default::default()
+            },
+            USE,
+        );
         assert!(game.view().complete);
         assert!(game.view().kills >= 32);
         assert_eq!(
