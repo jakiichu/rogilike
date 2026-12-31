@@ -248,16 +248,16 @@ func _ready() -> void:
     hero.visual.add_child(goblin)
     # Weapons live in the right hand bone attached to the animated skeleton.
     goblin.hold(arms)
-    # Weapon meshes are modelled in hand-bone space: grip at the origin, +Y runs
-    # along the forearm toward the fingers (forward-down while running).
+    # Local +Y runs along the handle. The melee modifier aligns it to the grip.
     held.stick = model([
         [Vector3(0,-0.10,0),Vector3(0.11,0.18,0.11),"55312a"],
-        [Vector3(0,0.45,0),Vector3(0.08,0.9,0.08),"a65e2f"],
+        [Vector3(0,0.45,0),Vector3(0.061,0.9,0.061),"a65e2f"],
         [Vector3(0,1.15,0),Vector3(0.17,0.6,0.17),"cd8540"],
         [Vector3(0,1.48,0),Vector3(0.19,0.08,0.19),"ffcd81"]])
     held.hammer = model([
         [Vector3(0,-0.10,0),Vector3(0.11,0.18,0.11),"55312a"],
-        [Vector3(0,0.80,0),Vector3(0.09,1.6,0.09),"a65e2f"],
+        [Vector3(0,0.30,0),Vector3(0.06,0.60,0.06),"663824"],
+        [Vector3(0,1.10,0),Vector3(0.09,1.0,0.09),"a65e2f"],
         [Vector3(0,1.72,0),Vector3(1.15,0.62,0.55),"405264"],
         [Vector3(0,1.72,0),Vector3(0.46,0.7,0.62),"ffa224"],
         [Vector3(0.62,1.72,0),Vector3(0.16,0.74,0.66),"a3b6ba"],
@@ -271,6 +271,8 @@ func _ready() -> void:
         [Vector3(0,0.0,0),Vector3(0.14,0.28,0.16),"55312a"],
         [Vector3(0,0.55,0),Vector3(0.20,0.95,0.30),"48889a"],
         [Vector3(0,1.12,0),Vector3(0.34,0.28,0.34),"ff7731"]])
+    held.stick.resource_name = "stick"
+    held.hammer.resource_name = "hammer"
     place(arms,held.stick)
     fight.levels.controller = controller
     fight.held = held

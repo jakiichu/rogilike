@@ -73,6 +73,9 @@ func _ready() -> void:
 func hold(node: Node3D) -> void:
     if hand != null:
         hand.add_child(node)
+        var grip := preload("res://presentation/melee_grip.gd").new()
+        grip.holder = node
+        hand.get_parent().add_child(grip)
     else:
         add_child(node)
 
