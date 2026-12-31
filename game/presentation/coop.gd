@@ -7,6 +7,7 @@ var lan := Lan.new()
 var playback := preload("res://presentation/snapshot_buffer.gd").new()
 var latest := {}
 var mate := Runner.new()
+var mate_arms: Node3D
 var tag := Label3D.new()
 var arena
 var mate_slam := Vector2.ZERO
@@ -22,8 +23,9 @@ func setup(scene, args: PackedStringArray) -> void:
     var mate_visual = GoblinVisual.new()
     mate_visual.body = mate
     mate.visual.add_child(mate_visual)
-    arena.place(mate.visual,arena.held.ratchet)
-    mate.visual.get_child(1).position.y = 0.94
+    mate_arms = Node3D.new()
+    mate_visual.hold(mate_arms)
+    arena.place(mate_arms,arena.held.ratchet)
     tag.position.y = 2.45
     tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
     tag.modulate = Color("60ffed")
@@ -156,7 +158,7 @@ func receive(frame: Dictionary) -> void:
 
 func display(frame: Dictionary) -> void:
     var fight = arena.fight
-    mate.visual.get_child(1).mesh = arena.held[fight.KINDS[frame.other_perks.slots[0]]]
+    mate_arms.get_child(0).mesh = arena.held[fight.KINDS[frame.other_perks.slots[0]]]
     mate.dash_period = frame.other_perks.cooldown
     local_hp = frame.hp
     other_hp = frame.partner_hp

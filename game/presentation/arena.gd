@@ -246,23 +246,31 @@ func _ready() -> void:
     var goblin := GoblinVisual.new()
     goblin.body = hero
     hero.visual.add_child(goblin)
-    hero.visual.add_child(arms)
-    arms.position.y = 0.94
-    var handle := [
-        [Vector3(0.44,0,-1.23),Vector3(0.15,0.15,2.24),"a65e2f"],
-        [Vector3(0.44,0,-0.48),Vector3(0.19,0.19,0.48),"55312a"],
-        [Vector3(0.44,0,-0.78),Vector3(0.20,0.20,0.10),"ffc35e"]]
-    held.stick = model(handle+[
-        [Vector3(0.44,0,-2.14),Vector3(0.24,0.24,0.66),"cd8540"],
-        [Vector3(0.44,0,-2.5),Vector3(0.21,0.21,0.08),"ffcd81"]])
-    held.hammer = model(handle+[
-        [Vector3(0.44,0,-2.32),Vector3(1.24,0.58,0.62),"405264"],
-        [Vector3(0.44,0,-2.32),Vector3(0.46,0.68,0.7),"ffa224"],
-        [Vector3(-0.2,0,-2.32),Vector3(0.16,0.7,0.74),"a3b6ba"],
-        [Vector3(1.08,0,-2.32),Vector3(0.16,0.7,0.74),"a3b6ba"]])
-    held.ratchet = model([[Vector3(0.64,0,-0.57),Vector3(0.4,0.41,1.43),"e9af31"]])
-    held.riveter = model([[Vector3(0.64,0,-0.75),Vector3(0.36,0.42,1.9),"48889a"],
-        [Vector3(0.64,0,-1.62),Vector3(0.5,0.5,0.28),"ff7731"]])
+    # Weapons live in the right hand bone attached to the animated skeleton.
+    goblin.hold(arms)
+    # Weapon meshes are modelled in hand-bone space: grip at the origin, +Y runs
+    # along the forearm toward the fingers (forward-down while running).
+    held.stick = model([
+        [Vector3(0,-0.10,0),Vector3(0.11,0.18,0.11),"55312a"],
+        [Vector3(0,0.45,0),Vector3(0.08,0.9,0.08),"a65e2f"],
+        [Vector3(0,1.15,0),Vector3(0.17,0.6,0.17),"cd8540"],
+        [Vector3(0,1.48,0),Vector3(0.19,0.08,0.19),"ffcd81"]])
+    held.hammer = model([
+        [Vector3(0,-0.10,0),Vector3(0.11,0.18,0.11),"55312a"],
+        [Vector3(0,0.80,0),Vector3(0.09,1.6,0.09),"a65e2f"],
+        [Vector3(0,1.72,0),Vector3(1.15,0.62,0.55),"405264"],
+        [Vector3(0,1.72,0),Vector3(0.46,0.7,0.62),"ffa224"],
+        [Vector3(0.62,1.72,0),Vector3(0.16,0.74,0.66),"a3b6ba"],
+        [Vector3(-0.62,1.72,0),Vector3(0.16,0.74,0.66),"a3b6ba"]])
+    held.ratchet = model([
+        [Vector3(0,0.0,0),Vector3(0.13,0.26,0.15),"55312a"],
+        [Vector3(0,0.47,0),Vector3(0.16,0.82,0.22),"e9af31"],
+        [Vector3(0,1.0,0),Vector3(0.10,0.34,0.12),"6f6a2c"],
+        [Vector3(0,0.45,-0.17),Vector3(0.12,0.5,0.12),"3a3d42"]])
+    held.riveter = model([
+        [Vector3(0,0.0,0),Vector3(0.14,0.28,0.16),"55312a"],
+        [Vector3(0,0.55,0),Vector3(0.20,0.95,0.30),"48889a"],
+        [Vector3(0,1.12,0),Vector3(0.34,0.28,0.34),"ff7731"]])
     place(arms,held.stick)
     fight.levels.controller = controller
     fight.held = held

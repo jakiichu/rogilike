@@ -145,7 +145,7 @@ func build(scene) -> void:
     glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     glow.albedo_color = Color("7dfaff")
     charge_light.material_override = glow
-    charge_light.position = Vector3(0.64,0,-1.34)
+    charge_light.position = Vector3(0,1.15,0)
     arena.arms.add_child(charge_light)
     charge_light.hide()
     hide()
@@ -235,8 +235,7 @@ func equip(slot: int, variant: int) -> void:
             charge_light.hide()
             arena.arms.get_child(0).mesh = arena.held[arena.fight.KINDS[variant]]
             frame.charge = 0
-            if arena.fight.swing: arena.fight.swing.kill()
-            arena.arms.rotation = Vector3.ZERO
+            if arena.fight.swing and arena.fight.swing.is_valid(): arena.fight.swing.kill()
         inventory.refresh(frame)
         render()
 
@@ -352,28 +351,16 @@ func tick() -> void:
     bubble.visible = frame.shield>0
     for i in mini(wearables.size(),3): wearables[i].visible = frame.variants[i]!=0
     if previous!=frame.gun:
-        if fight.swing: fight.swing.kill()
-        arena.arms.rotation = Vector3.ZERO
+        if fight.swing and fight.swing.is_valid(): fight.swing.kill()
     fight.melee = frame.gun<2
     arena.arms.get_child(0).mesh = arena.held[fight.KINDS[frame.gun]]
-    # Keep auto-hit damage while the special swing owns the weapon animation.
-    if fight.melee and skill_swing and skill_swing.is_valid() and skill_swing.is_running():
-        frame.hits = PackedVector3Array()
     fight.present(hero,arena.cam.yaw,frame)
     charge_light.visible = frame.charge>0
     charge_light.scale = Vector3.ONE*(0.15+0.65*(1.0-frame.charge))
     if frame.cast:
         if frame.gun<2:
-            if fight.swing: fight.swing.kill()
-            arena.arms.rotation = Vector3.ZERO
-            fight.swing = arena.arms.create_tween()
-            skill_swing = fight.swing
-            if frame.gun==0:
-                fight.swing.tween_property(arena.arms,"rotation:y",TAU,0.28)
-            else:
-                arena.arms.rotation.x = 1.15
-                fight.swing.tween_property(arena.arms,"rotation:x",-0.36,0.10)
-                fight.swing.tween_property(arena.arms,"rotation:x",0.0,0.18)
+            # Skill shows a bigger slash sprite around the goblin instead of an arm swing.
+            fight.slash(hero.position+Vector3.UP*1.0, 4.2 if frame.gun==0 else 3.4)
             fight.splash(hero.position,5.0 if frame.gun==0 else 3.8)
         else:
             fight.trace(hero.position+Vector3.UP,frame.target,0.0 if frame.gun==2 else 5.0)

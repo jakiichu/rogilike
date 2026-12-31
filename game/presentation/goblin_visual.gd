@@ -14,6 +14,7 @@ const SLIDE_EXIT_TIME := 0.32
 
 var loaded := false
 var player: AnimationPlayer
+var hand: Node3D   # BoneAttachment3D on hand.R, weapons are parented here
 var clips := {}       # short name ("Run") -> real animation name
 var clip := ""
 var rate := 1.0
@@ -44,6 +45,12 @@ func _init() -> void:
     scene.rotation.y = PI
     add_child(scene)
     loaded = true
+    var skel := scene.find_child("Skeleton3D", true, false) as Skeleton3D
+    if skel != null:
+        var attachment := BoneAttachment3D.new()
+        attachment.bone_name = "hand.R"
+        skel.add_child(attachment)
+        hand = attachment
     player = scene.find_child("AnimationPlayer", true, false) as AnimationPlayer
     if player == null:
         return
@@ -61,6 +68,13 @@ func _init() -> void:
 
 func _ready() -> void:
     play("Idle", 1.0, true)
+
+# Parent a node (weapon holder) to the right hand so it follows the animation.
+func hold(node: Node3D) -> void:
+    if hand != null:
+        hand.add_child(node)
+    else:
+        add_child(node)
 
 func play(short: String, speed := 1.0, restart := false) -> void:
     if player == null or not clips.has(short):
