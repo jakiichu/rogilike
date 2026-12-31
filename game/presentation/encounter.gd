@@ -238,7 +238,10 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
             surface(warning,Vector3(data[k],0,data[k+1]),0.06)
             warning.scale = Vector3(data[k+5],1,data[k+5])
     var start: Vector3 = hero.position+Vector3.UP
+    var direct_start: int = state.hits.size()-state.get("extra_hits",0)
+    if melee and direct_start<state.hits.size(): splash(hero.position,6.0)
     for i in state.hits.size():
+        if i>=direct_start: start = hero.position+Vector3.UP
         var hit: Vector3 = state.hits[i]
         if yard: hit.y += yard.elevation(hit.z,hit.x)
         if melee and i==0:

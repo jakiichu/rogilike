@@ -336,7 +336,9 @@ func tick() -> void:
         if old_events[i]==0 and frame.events[i]>0:
             rewards.append({"text":"Сирена включена    •    Уничтожь отряд со звёздами"})
         elif old_events[i]>0 and frame.events[i]<0 and frame.hp>0:
-            rewards.append({"text":"Отряд уничтожен    •    Артефакты ×%d" % sites.sites[i].reward})
+            var reward := "Отряд уничтожен    •    Артефакты ×%d" % sites.sites[i].reward
+            if sites.sites[i].blueprint: reward += "    +    Чертёж в инвентаре"
+            rewards.append({"text":reward})
     for i in old_stacks.size():
         var count: int = frame.artifacts[i]
         if count>old_stacks[i]:
@@ -439,6 +441,10 @@ func render() -> void:
     info += "\nАвтоатака     C / "+skill+"   Навык оружия"
     info += "\nОЗ %d    •    %s" % [frame.hp,"Заклёпочник открыт" if frame.unlocked else "До открытия Заклёпочника   %d / 3" % mini(3,frame.kills)]
     info += "\nТаланты   •   %d очк." % frame.free + ("     T   Древо" if home else "     •   В гараже")
+    if frame.has("plans") and frame.hp>0:
+        info += "\nЧЕРТЁЖ   •   I / "+menu+"   Выбрать переделку"
+    elif frame.blueprint>1:
+        info += "\nЧертёж   •   "+inventory.PLAN_NAMES[frame.blueprint]
     if not saved: info += "   •   Ошибка сохранения"
     var belt_line := ""
     for i in 4:

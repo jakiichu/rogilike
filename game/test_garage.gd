@@ -193,7 +193,32 @@ func run() -> void:
     press(KEY_E)
     g.tick()
     check(g.frame.events[8]==4 and g.frame.elites!=0,"keyboard starts siren")
+    check(not g.sim.choose_blueprint(0),"no blueprint before reward")
+    var boss: Vector3 = g.sites.markers[10].position
+    boss.y = 0
+    g.frame = g.sim.step(boss,true,8)
+    for i in 1800:
+        if g.frame.events[10]<0: break
+        g.frame = g.sim.step(boss,true,2)
+    check(g.frame.has("plans") and g.frame.events[10]<0,"boss grants blueprint")
+    if g.frame.has("plans"):
+        pad(JOY_BUTTON_START)
+        check(inv.picker.visible and inv.choices.size()==3,"three blueprint choices")
+        if DisplayServer.get_name()!="headless":
+            await RenderingServer.frame_post_draw
+            root.get_texture().get_image().save_png("/tmp/goblin-blueprint.png")
+        pad(JOY_BUTTON_B)
+        press(KEY_ESCAPE)
+        check(not inv.visible and g.frame.has("plans"),"defer blueprint")
+        press(KEY_I)
+        pad(JOY_BUTTON_DPAD_DOWN)
+        pad(JOY_BUTTON_A)
+        check(inv.main.visible and "Прошивка" in inv.weapon_name.text,"controller installs piercing shots")
+        press(KEY_ESCAPE)
+        g.frame = g.sim.step(boss,true,0)
+        check(g.frame.blueprint==6 and not g.sim.choose_blueprint(0),"blueprint cannot be replaced")
     press(KEY_R)
+    check(g.frame.blueprint==0,"blueprint resets")
     check(g.sites.markers.is_empty(),"return clears sites")
     check(Array(g.frame.artifacts).max()==0 and g.rewards.is_empty(),"return clears artifacts")
     press(KEY_E)

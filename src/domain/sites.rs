@@ -22,8 +22,12 @@ impl Kind {
         match self {
             Self::Chest => 1,
             Self::Armored => 2,
+            Self::Siren(3) => 2,
             Self::Siren(n) => n,
         }
+    }
+    pub fn blueprint(self) -> bool {
+        self == Self::Siren(3)
     }
     pub fn weights(self) -> [u8; 4] {
         match self {
@@ -37,7 +41,7 @@ impl Kind {
     pub fn minimum(self) -> Rarity {
         match self {
             Self::Siren(2) => Rarity::Rare,
-            Self::Siren(3) => Rarity::Legendary,
+
             _ => Rarity::Common,
         }
     }

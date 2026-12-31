@@ -16,6 +16,14 @@ const POTIONS := ["Живица","Ярость","Разгон","Энергети
 const EFFECTS := ["Восстанавливает 35 ОЗ","+30% к урону автоатак","+50% к темпу автоатак","+40% к скорости бега"]
 const ART := ["boots","pants","chest","stick","gun","head","left","up","right","down","goblin","hammer","riveter"]
 const WEAPONS := ["52 урона   /   3,2 м   /   2,3 удара в сек.","110 + взрыв   /   3,6 м   /   0,92 удара в сек.","35 урона   /   15 м   /   6,7 выстрела в сек.","110 урона   /   15 м   /   1 выстрел в сек."]
+const PLAN_NAMES := ["","","Телескоп","Карусель","Цепной удар","Веер","Прошивка","Раскрутка"]
+const PLAN_TEXT := ["","",
+    "Удваивает дальность автоатаки. Можно бить из-за спин первой линии.",
+    "Каждая третья автоатака задевает всех врагов в радиусе 6 м вокруг тебя.",
+    "Удар перескакивает ещё на две цели. Работает вместе с очками.",
+    "До двух дополнительных целей в секторе 60° получают по 63% урона.",
+    "Выстрел пробивает строй врагов. Урон ×2, интервал между выстрелами ×1,5.",
+    "Каждый выстрел сокращает интервал на 10%, до 40%. Без цели разгон пропадает."]
 var slots: Array[Button] = []
 var choices: Array[Button] = []
 var icons := []
@@ -198,7 +206,9 @@ func describe(slot: int) -> void:
     var tag: String = NAMES[slot] if slot<5 else "Зелье   "+DIR[slot-5]
     summary.text = tag.to_upper()+"\n\n"+item(slot,id)+"\n\n"+detail(slot,id)
     if slot>=5 and state.potion_cd[id]>0: summary.text += "\n\nГотово через %.1f с" % state.potion_cd[id]
-    if not home: summary.text += "\n\nБой на паузе. Смена в гараже."
+    if slot==3 and state.blueprint>1:
+        summary.text += "\n\n"+PLAN_NAMES[state.blueprint]+"\n"+PLAN_TEXT[state.blueprint]
+    elif not home: summary.text += "\n\nБой на паузе. Смена в гараже."
 
 func open(scene) -> void:
     home = scene.home
@@ -216,10 +226,12 @@ func open(scene) -> void:
     refresh(scene.frame)
     slots[last_slot].grab_focus()
     describe(last_slot)
+    if state.has("plans") and state.hp>0: open_plans()
 
 func refresh(frame: Dictionary) -> void:
     state = frame
     weapon_name.text = item(3,state.gun)
+    if state.blueprint>1: weapon_name.text += "\n"+PLAN_NAMES[state.blueprint]
     talent_button.text = "Таланты    •    %d очк." % garage.sim.talents().free
     for i in 9:
         var id := current(i)
@@ -244,14 +256,45 @@ func refresh(frame: Dictionary) -> void:
 func select_slot(slot: int) -> void:
     last_slot = slot
     describe(slot)
-    if not home: return
+    if not home:
+        if slot==3 and state.has("plans") and state.hp>0: open_plans()
+        return
+    reset_picker()
+    build_equipment(slot)
+
+func reset_picker() -> void:
     main.hide()
     picker.show()
-    title.text = "Выбор   /   "+(NAMES[slot] if slot<5 else "Зелье на "+DIR[slot-5])
     for old in choices:
         picker.remove_child(old)
         old.queue_free()
     choices.clear()
+
+func open_plans() -> void:
+    reset_picker()
+    title.text = "КОНТРАБАНДНЫЙ ЧЕРТЁЖ    /    "+item(3,state.gun).to_upper()
+    for i in state.plans.size():
+        var id: int = state.plans[i]
+        var cell := button(picker,Rect2(32,84+i*137,1028,123))
+        choices.append(cell)
+        label(cell,Vector2(26,38),"0%d" % (i+1),32,MINT)
+        label(cell,Vector2(108,20),PLAN_NAMES[id],23,Color.WHITE)
+        label(cell,Vector2(108,65),PLAN_TEXT[id],17,MUTED)
+        cell.pressed.connect(install_plan.bind(i))
+    label(choices[2],Vector2(0,142),"Одна переделка до конца выезда. Навык оружия сохранится. Можно выбрать позже.",16,MINT)
+    choices[0].grab_focus()
+
+func install_plan(i: int) -> void:
+    if not garage.sim.choose_blueprint(i): return
+    state.blueprint = state.plans[i]
+    state.erase("plans")
+    last_slot = 3
+    refresh(state)
+    back_out()
+    garage.render()
+
+func build_equipment(slot: int) -> void:
+    title.text = "Выбор   /   "+(NAMES[slot] if slot<5 else "Зелье на "+DIR[slot-5])
     for id in (4 if slot==3 or slot>=5 else 2):
         var cell := button(picker,Rect2(32,81+id*115,1028,103))
         choices.append(cell)

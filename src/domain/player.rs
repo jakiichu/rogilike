@@ -68,6 +68,12 @@ impl Player {
     }
     pub(super) fn fired(&mut self) {
         if let Some(k) = &mut self.kit {
+            use super::blueprint::Blueprint;
+            k.streak = match k.blueprint {
+                Blueprint::Sweep => (k.streak + 1) % 3,
+                Blueprint::SpinUp => (k.streak + 1).min(4),
+                _ => 0,
+            };
             k.attack_delay = self.weapon.period;
             return;
         }

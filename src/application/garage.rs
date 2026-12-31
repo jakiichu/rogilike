@@ -1,5 +1,6 @@
 use super::combat::{Combat, CombatInput, CombatView};
 use crate::domain::{
+    blueprint::Blueprint,
     encounter::Encounter,
     kit::{BOOTS, CHEST, Kit, PANTS, WEAPON},
     sites::{COINS_PER_KILL, Kind, Sites, State, USE},
@@ -140,6 +141,18 @@ impl Garage {
         player.equip(weapon);
         true
     }
+    pub fn choose_blueprint(&mut self, slot: usize) -> bool {
+        let player = &mut self.combat.0.players[0];
+        let k = player.kit.as_mut().unwrap();
+        if self.home || player.hp <= 0 || k.blueprint != Blueprint::Pending {
+            return false;
+        }
+        let Some(&choice) = Blueprint::choices(k.gun).get(slot) else {
+            return false;
+        };
+        k.blueprint = choice;
+        true
+    }
     pub fn advance(&mut self, mut input: CombatInput, buttons: u16) {
         self.dash = 0.;
         self.pulse = 0.;
@@ -225,6 +238,9 @@ impl Garage {
                         site.state = State::Done;
                         if player.hp > 0 {
                             site.kind.grant(&mut kit.artifacts);
+                            if site.kind.blueprint() {
+                                kit.blueprint = Blueprint::Pending;
+                            }
                         }
                     }
                 }
@@ -290,7 +306,15 @@ mod tests {
         input.slam = Some((200., 1500));
         game.advance(input, 0);
         assert!(game.view().complete);
-        assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 3);
+        assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 2);
+        assert_eq!(game.kit().blueprint, Blueprint::Pending);
+        assert!(!game.choose_blueprint(3));
+        assert!(game.choose_blueprint(0));
+        assert_eq!(game.kit().blueprint, Blueprint::Telescope);
+        assert!(!game.choose_blueprint(1));
+        game.enter(true);
+        assert_eq!(game.kit().blueprint, Blueprint::None);
+        assert!(!game.choose_blueprint(0));
     }
     #[test]
     fn separate_sirens_survive_timer_and_pay_once() {
@@ -313,7 +337,7 @@ mod tests {
         assert!(game.view().remaining > 20);
         assert!(game.view().bots.len() <= 32);
         game.combat.0.ticks = 3600;
-        for (id, rewards) in [(9, 2), (8, 3), (10, 6)] {
+        for (id, rewards) in [(9, 2), (8, 3), (10, 5)] {
             // Clear exactly this squad using a small slam on each of its members.
             for _ in 0..game.sites.list[id].kind.squad_size() {
                 let Some(b) = game
@@ -335,7 +359,7 @@ mod tests {
         input.slam = Some((200., 1000));
         game.advance(input, 0);
         assert!(game.view().complete);
-        assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 6);
+        assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 5);
     }
     #[test]
     fn yard_moving_player_can_finish_and_keep_three_points() {

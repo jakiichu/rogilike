@@ -1,4 +1,4 @@
-//! Garage equipment. Timers belong to slots, including the holstered weapon.
+use super::blueprint::Blueprint;
 use super::weapon::{Gun, Weapon};
 
 pub const BOOTS: usize = 0;
@@ -81,6 +81,9 @@ pub struct Kit {
     pub explosions: Vec<(f32, f32)>,
     pub artifacts: super::artifacts::Artifacts,
     pub shield: u32,
+    pub blueprint: Blueprint,
+    pub streak: u8,
+    pub extra_hits: usize,
     pub attack_delay: u32,
     pub charge: u32,
     pub pending: Option<Skill>,
@@ -111,6 +114,7 @@ impl Kit {
         if self.belt.active[2] > 0 {
             weapon.period = weapon.period * 2 / 3;
         }
+        self.blueprint.apply(&mut weapon, self.streak);
         weapon
     }
     pub fn skill_input(&mut self, pressed: bool) {
@@ -138,6 +142,10 @@ impl Kit {
             .chain(&mut self.belt.active)
         {
             *t = t.saturating_sub(1);
+        }
+        self.extra_hits = 0;
+        if self.attack_delay == 0 && self.blueprint == Blueprint::SpinUp {
+            self.streak = 0;
         }
         self.attack_delay = self.attack_delay.saturating_sub(1);
         self.shield = self.shield.saturating_sub(1);

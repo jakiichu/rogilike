@@ -1,5 +1,6 @@
 pub mod artifacts;
 pub mod benchmark;
+pub mod blueprint;
 pub mod district;
 pub mod encounter;
 pub mod loadout;

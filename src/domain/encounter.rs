@@ -325,21 +325,63 @@ impl Encounter {
             visited[bounce] = i;
             origin = self.bots[i].pos;
             self.impacts.push((origin.x, origin.y));
-            let p = &mut self.players[index];
-            let crit = p.kit.as_mut().is_some_and(|k| k.artifacts.critical());
-            let damage = p.upgrades.damage(p.weapon.hit_damage(bounce));
-            self.bots[i].hurt(if crit { damage * 2 } else { damage });
-            if p.weapon.blast > 0 {
-                for b in &mut self.bots {
-                    if b.hp > 0 && b.pos.minus(origin).len2() <= p.weapon.radius * p.weapon.radius {
-                        b.hurt(p.upgrades.damage(p.weapon.blast));
-                    }
+            self.hit(index, i, bounce);
+        }
+        if self.impacts.len() > start {
+            self.extra_targets(index, player, visited[0]);
+            self.players[index].fired();
+        }
+    }
+    fn hit(&mut self, index: usize, i: usize, bounce: usize) {
+        let origin = self.bots[i].pos;
+        let p = &mut self.players[index];
+        let crit = p.kit.as_mut().is_some_and(|k| k.artifacts.critical());
+        let damage = p.upgrades.damage(p.weapon.hit_damage(bounce));
+        self.bots[i].hurt(if crit { damage * 2 } else { damage });
+        if p.weapon.blast > 0 {
+            for b in &mut self.bots {
+                if b.hp > 0 && b.pos.minus(origin).len2() <= p.weapon.radius * p.weapon.radius {
+                    b.hurt(p.upgrades.damage(p.weapon.blast));
                 }
             }
         }
-        if self.impacts.len() > start {
-            self.players[index].fired();
+    }
+    fn extra_targets(&mut self, index: usize, player: Pos, primary: usize) {
+        use super::blueprint::Blueprint;
+        let p = &self.players[index];
+        let Some(k) = &p.kit else { return };
+        let mode = k.blueprint;
+        let reach = match mode {
+            Blueprint::Sweep if k.streak == 2 => 6.,
+            Blueprint::Fan | Blueprint::Pierce => p.weapon.reach,
+            _ => return,
+        };
+        let axis = self.bots[primary].pos.minus(player).unit();
+        let start = self.impacts.len();
+        for i in 0..self.bots.len() {
+            if i == primary || self.bots[i].hp <= 0 {
+                continue;
+            }
+            let origin = self.bots[i].pos;
+            let delta = origin.minus(player);
+            if delta.len2() > reach * reach {
+                continue;
+            }
+            let along = delta.dot(axis);
+            let inside = match mode {
+                Blueprint::Fan => along >= 0.866 * delta.len2().sqrt(),
+                Blueprint::Pierce => along >= 0. && delta.len2() - along * along <= 1.,
+                _ => true,
+            };
+            if inside {
+                self.impacts.push((origin.x, origin.y));
+                self.hit(index, i, usize::from(mode == Blueprint::Fan));
+                if mode == Blueprint::Fan && self.impacts.len() - start == 2 {
+                    break;
+                }
+            }
         }
+        self.players[index].kit.as_mut().unwrap().extra_hits = self.impacts.len() - start;
     }
     fn detonate(&mut self) {
         let Some(kit) = self.players[0].kit.as_mut() else {
@@ -611,6 +653,41 @@ impl Encounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn blueprint_targeting() {
+        use crate::domain::{blueprint::Blueprint::*, kit::Kit, weapon::Gun};
+        for (gun, blueprint, streak, damage) in [
+            (Gun::Ratchet, Fan, 0, [35, 22, 22, 0]),
+            (Gun::Ratchet, Pierce, 0, [70, 70, 0, 0]),
+            (Gun::Stick, Sweep, 1, [52, 0, 0, 0]),
+            (Gun::Stick, Sweep, 2, [52, 52, 52, 52]),
+            (Gun::Stick, Chain, 0, [52, 33, 21, 0]),
+        ] {
+            let mut g = Encounter::yard();
+            let kit = Kit {
+                bare_head: true,
+                gun,
+                blueprint,
+                streak,
+                ..Default::default()
+            };
+            g.players[0].weapon = kit.weapon();
+            g.players[0].kit = Some(kit);
+            for (b, (x, y)) in g
+                .bots
+                .iter_mut()
+                .zip([(2., 0.), (4., 0.), (5., 2.), (-5., 0.)])
+            {
+                b.hp = 200;
+                b.pos = Pos { x, y };
+            }
+            g.shoot(0, Pos::default(), 0.);
+            for (b, amount) in g.bots.iter().zip(damage) {
+                assert_eq!(200 - b.hp, amount, "{blueprint:?}");
+            }
+        }
+    }
+
     #[test]
     fn plate_reduces_contact_and_reactor_hits_neighbours() {
         use crate::domain::{

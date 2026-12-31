@@ -41,7 +41,7 @@ impl GarageSim {
             .map(|s| {
                 vdict! {
                     "at":Vector2::new(s.at[0],s.at[1]),"price":s.kind.price(),
-                    "enemies":s.kind.squad_size() as i32,"stars":s.kind.level(),"reward":s.kind.reward()
+                    "blueprint":s.kind.blueprint(),"enemies":s.kind.squad_size() as i32,"stars":s.kind.level(),"reward":s.kind.reward()
                 }
             })
             .collect()
@@ -76,6 +76,10 @@ impl GarageSim {
     #[func]
     fn equip(&mut self, slot: i32, variant: u8) -> bool {
         self.game.configure(slot as usize, variant)
+    }
+    #[func]
+    fn choose_blueprint(&mut self, slot: u8) -> bool {
+        self.game.choose_blueprint(slot.into())
     }
     #[func]
     fn step(&mut self, pos: Vector3, dash: bool, buttons: i32) -> VarDictionary {
@@ -157,7 +161,17 @@ impl GarageSim {
         frame.set("free", self.game.profile().free());
         frame.set("max_hp", k.talents.max_hp());
         frame.set("speed", k.talents.speed() * k.artifacts.speed());
-        frame.set("gun", k.weapon().gun as i32);
+        frame.set("gun", k.gun as i32);
+        use goblin_sim::domain::blueprint::Blueprint;
+        frame.set("blueprint", k.blueprint as u8);
+        if k.blueprint == Blueprint::Pending {
+            let options: PackedByteArray =
+                Blueprint::choices(k.gun).map(|b| b as u8).as_slice().into();
+            frame.set("plans", options);
+        }
+        if k.extra_hits > 0 {
+            frame.set("extra_hits", k.extra_hits as i32);
+        }
         frame.set("shield", k.shield as f32 / 60.);
         frame.set("unlocked", self.game.unlocked);
         frame.set("dash_time", self.game.dash);
