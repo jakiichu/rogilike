@@ -296,6 +296,9 @@ impl Garage {
     pub fn at_exit(&self, position: [f32; 3]) -> bool {
         self.combat.0.at_exit(position)
     }
+    pub fn plasma(&self) -> &[crate::domain::drone::Plasma] {
+        &self.combat.0.plasma
+    }
     pub fn yard_status(&self) -> (u32, Option<[f32; 2]>) {
         self.combat.0.yard_status()
     }

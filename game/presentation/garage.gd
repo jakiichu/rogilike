@@ -392,7 +392,6 @@ func tick() -> void:
         yard.launch(hero)
         yard.signal_hatch(frame.hatch,frame.ticks)
         radar.queue_redraw()
-        frame.target.y += yard.elevation(frame.target.z,frame.target.x)
     buttons = 0
     if points>0 and frame.points>points: saved = store.save(sim.talents())
     hero.run_speed = hero.SPEED*frame.speed*(1.4 if frame.buffs[3]>0 else 1.0)
@@ -414,6 +413,7 @@ func tick() -> void:
             fight.slash(hero,hero.global_position,5.0 if frame.gun==0 else 3.8,true)
             fight.splash(hero.position,5.0 if frame.gun==0 else 3.8)
         else:
+            frame.target = fight.hit_point(frame.target)
             fight.trace(hero.position+Vector3.UP,frame.target,0.0 if frame.gun==2 else 5.0)
             fight.splash(frame.target,0.8)
     if home: fight.banner.text = ""

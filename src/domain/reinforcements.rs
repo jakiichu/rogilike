@@ -47,6 +47,7 @@ pub(super) struct Reinforcements {
     pub evacuated: bool,
     pub started: bool,
     pub pairs: usize,
+    pub next_shooter: bool,
     next: u32,
     serial: usize,
     pub pending: Option<Pos>,

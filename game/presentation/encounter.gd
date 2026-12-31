@@ -2,6 +2,15 @@ extends Node3D
 
 const EXIT := Vector3(0,0,-17)
 const STRIDE := 8
+# Per solo slot: modifier, altitude (-1 for walkers), target X/Z, warning ticks, impact, shooter.
+const TRAIT_STRIDE := 7
+const MOD_NAMES := ["","БРОНЯ ","ТУРБО "]
+const MOD_COLORS := [Color.WHITE,Color("98beff"),Color("caff53")]
+var walker_mesh: Mesh
+var drone_mesh: Mesh
+var shooter_mesh: Mesh
+var bolts: Array[MeshInstance3D] = []
+var targets: Array[MeshInstance3D] = []
 var raid: Workshop
 const Yard = preload("res://presentation/foundry_yard.gd")
 var yard: Yard
@@ -60,7 +69,29 @@ func ring(color: Color, parent: Node3D) -> MeshInstance3D:
     node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     return node
 
-func build(robot: Mesh) -> void:
+func build(robot: Mesh, drone: Mesh, shooter: Mesh) -> void:
+    shooter_mesh = shooter
+    var plasma := SphereMesh.new()
+    plasma.radius = 0.21
+    plasma.height = 0.42
+    plasma.radial_segments = 10
+    plasma.rings = 5
+    var glow := StandardMaterial3D.new()
+    glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    glow.albedo_color = Color("ffac2d")
+    plasma.material = glow
+    for i in 9:
+        var bolt := mesh_node(plasma,self)
+        bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        bolt.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+        bolt.hide()
+        bolts.append(bolt)
+        var marker := ring(Color("ff752d"),self)
+        marker.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+        marker.hide()
+        targets.append(marker)
+    walker_mesh = robot
+    drone_mesh = drone
     add_child(effects)
     gold.albedo_color = Color("ffae22")
     white.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -143,6 +174,8 @@ func reset(active: bool, mods: bool) -> void:
     for child in get_children():
         if child is Control: child.visible = active
     for child in effects.get_children(): child.queue_free()
+    for bolt in bolts: bolt.hide()
+    for marker in targets: marker.hide()
     finished = false
     upgraded = mods
     state = {}
@@ -207,9 +240,46 @@ func step(hero, radius: float, power: int, yaw := 0.0) -> void:
     var source := raid.simulate(hero.position,hero.dashed_this_tick,radius,power) if raid else sim.simulate(hero.position,hero.dashed_this_tick,radius,power)
     present(hero,yaw,source)
 
+func drone_height(point: Vector3, traits: PackedFloat32Array, t: int) -> float:
+    var cruise := yard.flight_height(point)
+    if traits[t+1]>=1: return cruise
+    var landing := yard.elevation(traits[t+3],traits[t+2])
+    return lerpf(landing,cruise,traits[t+1])
+
+func hit_point(point: Vector3) -> Vector3:
+    if not yard: return point
+    var traits: PackedFloat32Array = state.get("enemy_traits",PackedFloat32Array())
+    var data: PackedFloat32Array = state.robots
+    for i in range(traits.size()/TRAIT_STRIDE):
+        var t := i*TRAIT_STRIDE
+        if traits[t+1]>=0 and data[i*STRIDE]==point.x and data[i*STRIDE+1]==point.z:
+            point.y = drone_height(point,traits,t)+0.65
+            return point
+    point.y += yard.elevation(point.z,point.x)
+    return point
+
+func show_plasma() -> void:
+    var paths: PackedFloat32Array = state.get("plasma",PackedFloat32Array())
+    for i in bolts.size():
+        var k := i*5
+        var bolt := bolts[i]
+        var marker := targets[i]
+        bolt.visible = k<paths.size()
+        marker.visible = bolt.visible
+        if not bolt.visible: continue
+        var source := Vector3(paths[k],0,paths[k+1])
+        source.y = yard.flight_height(source)+0.55
+        var aim := Vector3(paths[k+2],0,paths[k+3])
+        var progress := paths[k+4]
+        surface(marker,aim,0.08)
+        marker.scale = Vector3(state.plasma_radius,1,state.plasma_radius)
+        bolt.position = source.lerp(marker.position,progress)+Vector3.UP*2.4*progress*(1-progress)
+        bolt.scale = Vector3.ONE*(3.0 if progress>=1 else 1.0)
+
 func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
     var previous_hp: int = state.get("hp",100)
     state = frame
+    show_plasma()
     if state.perks.has("slots"):
         var slots: PackedByteArray = state.perks.slots
         melee = slots[0]<2
@@ -221,6 +291,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
     var danger := ""
     var soonest := 100.0
     var data: PackedFloat32Array = state.robots
+    var traits: PackedFloat32Array = state.get("enemy_traits",PackedFloat32Array())
     for i in robots.size():
         var k := i*STRIDE
         var body: MeshInstance3D = robots[i]
@@ -228,20 +299,45 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
         body.visible = k<data.size() and data[k+2]>0 and i!=state.get("boss_index",-1)
         warnings[i].hide()
         if not body.visible: continue
+        var t := i*TRAIT_STRIDE
+        var drone := t<traits.size() and traits[t+1]>=0
+        var mod_id := int(traits[t]) if t<traits.size() else 0
+        var shooter := drone and traits[t+6]>0
+        var mesh := shooter_mesh if shooter else (drone_mesh if drone else walker_mesh)
+        if body.mesh != mesh:
+            body.mesh = mesh
+            fresh = true
         var heavy := data[k+3]>100
         var summoned := bool(int(state.get("elites",0)) & (1<<i))
         body.scale = Vector3.ONE*(2.0 if summoned and data[k+3]>=800 else (1.45 if heavy else 1.0))
         body.position = Vector3(data[k],yard.elevation(data[k+1],data[k]) if yard else 0,data[k+1])
+        if drone: body.position.y = drone_height(body.position,traits,t)
         var dir: Vector3 = hero.position-body.position
         body.rotation.y = atan2(dir.x,dir.z)
         if fresh: body.reset_physics_interpolation()
         var interceptor := data[k+7]>0
         body.material_override = white if data[k+6]>0 else (elite if summoned else (gold if interceptor else null))
-        if not heavy and dir.length_squared()<12.25 and soonest>20:
+        if not drone and not heavy and dir.length_squared()<12.25 and soonest>20:
             danger = "Контакт  %s    •    Прыжок или рывок" % bearing(-dir,yaw)
             soonest = 20
-        labels[i].text = ("★ " if summoned else "")+str(int(data[k+2]))
-        labels[i].modulate = Color("ffcb62" if heavy else "ffffff")
+        labels[i].text = ("★ " if summoned else "")+MOD_NAMES[mod_id]+("СТРЕЛОК " if shooter else ("ДРОН " if drone else ""))+str(int(data[k+2]))
+        labels[i].modulate = MOD_COLORS[mod_id] if mod_id else (Color("69faff") if drone else Color("ffcb62" if heavy else "ffffff"))
+        if shooter:
+            if not mod_id: labels[i].modulate = Color("ffac4a")
+            continue
+        if drone:
+            if traits[t+5]>0: splash(body.position,state.dive_radius)
+            if traits[t+4]>0:
+                var aim := Vector3(traits[t+2],0,traits[t+3])
+                var radius: float = state.dive_radius
+                var marker: MeshInstance3D = warnings[i]
+                marker.show()
+                surface(marker,aim,0.09)
+                marker.scale = Vector3(radius,1,radius)
+                if (aim-hero.position).slide(Vector3.UP).length()<=radius and traits[t+4]<soonest:
+                    danger = "Дрон • Рывок!"
+                    soonest = traits[t+4]
+            continue
         if data[k+4]>0:
             if data[k+4]<soonest and dir.slide(Vector3.UP).length()<data[k+5]+0.6:
                 soonest = data[k+4]
@@ -255,8 +351,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
     if melee and direct_start<state.hits.size(): splash(hero.position,6.0)
     for i in state.hits.size():
         if i>=direct_start: start = hero.position+Vector3.UP
-        var hit: Vector3 = state.hits[i]
-        if yard: hit.y += yard.elevation(hit.z,hit.x)
+        var hit := hit_point(state.hits[i])
         if melee and i==0:
             var reach: float = state.perks.get("reach",state.reach)
             slash(hero,hit,reach)

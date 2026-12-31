@@ -21,7 +21,16 @@ impl CombatInput {
 }
 
 pub const REVIVE_TICKS: u32 = 90;
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Modifier {
+    #[default]
+    None,
+    Armored,
+    Swift,
+}
 pub struct Bot {
+    pub modifier: Modifier,
+    pub drone: Option<super::drone::Drone>,
     pos: Pos,
     pub hp: i32,
     pub max_hp: i32,
@@ -40,6 +49,8 @@ impl Bot {
             pos,
             hp,
             max_hp: hp,
+            modifier: Modifier::None,
+            drone: None,
             interceptor: false,
             windup: 0,
             recovery: 0,
@@ -55,7 +66,22 @@ impl Bot {
     pub fn reach(&self) -> f32 {
         if self.max_hp > 100 { 3. } else { 2.1 }
     }
+    fn airborne(&self) -> bool {
+        self.drone.as_ref().is_some_and(|d| d.altitude() > 0.)
+    }
+    fn pace(&self) -> f32 {
+        if self.modifier == Modifier::Swift {
+            1.25
+        } else {
+            1.
+        }
+    }
     fn hurt(&mut self, amount: i32) {
+        let amount = if self.modifier == Modifier::Armored {
+            amount - amount / 4
+        } else {
+            amount
+        };
         self.just_killed |= self.hp > 0 && self.hp <= amount;
         self.hp = (self.hp - amount).max(0);
         self.flash = 5;
@@ -64,6 +90,7 @@ impl Bot {
 
 pub struct Encounter {
     pub bots: Vec<Bot>,
+    pub plasma: Vec<super::drone::Plasma>,
     pub players: Vec<Player>,
     pub revive: u32,
     pub split: usize,
@@ -94,6 +121,7 @@ impl Encounter {
     fn build(weapon: Weapon, groups: &[usize], hard: bool, yard: bool) -> Self {
         let mut game = Self {
             bots: Vec::new(),
+            plasma: Vec::new(),
             players: vec![Player::new(weapon)],
             revive: 0,
             split: 0,
@@ -111,7 +139,7 @@ impl Encounter {
         };
         if yard {
             game.group = 1;
-            for y in [-14., 14.] {
+            for y in [14., -14.] {
                 game.spawn_pair(Pos { x: 0., y });
             }
         } else {
@@ -149,8 +177,11 @@ impl Encounter {
     pub(crate) fn generate_district(&mut self, seed: u64) {
         let map = super::district::District::generate(seed);
         self.bots.clear();
-        self.yard.as_mut().unwrap().pairs = 0;
-        for y in [-26., 26.] {
+        let yard = self.yard.as_mut().unwrap();
+        yard.pairs = 0;
+        yard.next_shooter = false;
+        self.plasma.clear();
+        for y in [26., -26.] {
             self.spawn_pair(Pos { x: -4., y });
         }
         self.yard.as_mut().unwrap().map = Some(Box::new(map));
@@ -210,7 +241,24 @@ impl Encounter {
     fn spawn_pair(&mut self, pad: Pos) {
         let yard = self.yard.as_mut().unwrap();
         yard.pairs += 1;
+        let pair = yard.pairs;
+        let phase = Reinforcements::phase(self.ticks);
         let every = Reinforcements::pressure(self.ticks).heavy_every;
+        let drone_period = [4, 4, 3, 3, 2, 2][phase];
+        let drone = pair >= 2
+            && (pair - 2).is_multiple_of(drone_period)
+            && self
+                .bots
+                .iter()
+                .filter(|b| b.hp > 0 && b.drone.is_some())
+                .count()
+                < 1 + phase / 2;
+        let shooter = yard.next_shooter;
+        if drone {
+            yard.next_shooter = !shooter;
+        }
+        let elite_period = [5, 5, 4, 4, 3, 3][phase];
+        let serial = pair / elite_period;
         let heavy = every > 0 && yard.pairs.is_multiple_of(every);
         for (dx, interceptor) in [(-0.95, false), (0.95, true)] {
             let mut bot = Bot::new(
@@ -220,7 +268,22 @@ impl Encounter {
                 },
                 heavy && !interceptor,
             );
-            bot.interceptor = interceptor;
+            if interceptor && drone {
+                bot.drone = Some(super::drone::Drone::new(shooter));
+                bot.hp = 75;
+                bot.max_hp = bot.hp;
+            } else {
+                bot.interceptor = interceptor;
+            }
+            // Vary both the slot and modifier so even-numbered drone waves
+            // can roll either armor or turbo.
+            if pair.is_multiple_of(elite_period) && interceptor == serial.is_multiple_of(2) {
+                bot.modifier = if matches!(serial % 4, 2 | 3) {
+                    Modifier::Swift
+                } else {
+                    Modifier::Armored
+                };
+            }
             self.insert_bot(bot);
         }
     }
@@ -344,7 +407,10 @@ impl Encounter {
         };
         if radius > 0. {
             for b in &mut self.bots {
-                if b.hp > 0 && b.pos.minus(center).len2() <= radius * radius {
+                if b.hp > 0
+                    && (skill == Skill::ExplosiveBolt || !b.airborne())
+                    && b.pos.minus(center).len2() <= radius * radius
+                {
                     b.hurt(damage);
                 }
             }
@@ -374,7 +440,11 @@ impl Encounter {
             let mut target = None;
             for (i, b) in self.bots.iter().enumerate() {
                 let d = b.pos.minus(origin).len2();
-                if b.hp > 0 && !visited.contains(&i) && d <= closest {
+                if b.hp > 0
+                    && (!self.players[index].weapon.melee() || bounce > 0 || !b.airborne())
+                    && !visited.contains(&i)
+                    && d <= closest
+                {
                     closest = d;
                     target = Some(i);
                 }
@@ -547,6 +617,11 @@ impl Encounter {
             .as_ref()
             .map(|_| Reinforcements::pressure(self.ticks));
         let district = self.yard.as_ref().and_then(|r| r.map.as_deref());
+        self.plasma.retain_mut(|shot| {
+            shot.advance(inputs[0].pos(), || {
+                self.players[0].take_hit(14, inputs[0].dashing, inputs[0].position[1]);
+            })
+        });
         let before = self.remaining();
         for bot in &mut self.bots {
             if bot.hp == 0 {
@@ -580,6 +655,18 @@ impl Encounter {
                 }
                 continue;
             }
+            let pace = bot.pace()
+                * if bot.event.is_some() {
+                    1.
+                } else {
+                    pressure.map_or(1., |p| p.speed)
+                };
+            if let Some(drone) = &mut bot.drone {
+                let goal = inputs[target].pos();
+                let goal = district.map_or(goal, |map| map.constrain(goal));
+                drone.advance(&mut bot.pos, goal, pace, district, &mut self.plasma);
+                continue;
+            }
             let heavy = bot.max_hp > 100;
             if heavy && distance < 2.55 && bot.recovery == 0 {
                 bot.windup = 28;
@@ -596,11 +683,6 @@ impl Encounter {
                 };
                 let direction =
                     district.map_or(direction, |map| map.steer(bot.pos, inputs[target].pos()));
-                let pace = if bot.event.is_some() {
-                    1.
-                } else {
-                    pressure.map_or(1., |p| p.speed)
-                };
                 bot.pos = bot.pos.offset(direction.unit(), speed * pace / HZ as f32);
             }
         }
@@ -608,10 +690,10 @@ impl Encounter {
         for i in 0..self.bots.len() {
             let (left, right) = self.bots.split_at_mut(i);
             let a = &mut right[0];
-            if a.hp == 0 {
+            if a.hp == 0 || a.drone.is_some() {
                 continue;
             }
-            for b in left.iter_mut().filter(|b| b.hp > 0) {
+            for b in left.iter_mut().filter(|b| b.hp > 0 && b.drone.is_none()) {
                 let delta = a.pos.minus(b.pos);
                 let d = delta.len2().sqrt();
                 if d >= 1.35 {
@@ -637,7 +719,9 @@ impl Encounter {
         };
         let edge = limit - 0.7;
         for b in &mut self.bots {
-            if let Some(map) = district {
+            if let Some(map) = district
+                && b.drone.is_none()
+            {
                 b.pos = map.constrain(b.pos);
             }
             b.pos.x = b.pos.x.clamp(-edge, edge);
@@ -656,6 +740,14 @@ impl Encounter {
         // Slam kills resolve first. One shared grace period prevents pile-up deaths.
         for b in &mut self.bots {
             if b.hp == 0 {
+                continue;
+            }
+            if let Some(drone) = &b.drone {
+                if drone.impact
+                    && b.pos.minus(inputs[0].pos()).len2() <= super::drone::RADIUS.powi(2)
+                {
+                    self.players[0].take_hit(22, inputs[0].dashing, inputs[0].position[1]);
+                }
                 continue;
             }
             if let Some(boss) = &b.boss {
@@ -745,6 +837,116 @@ impl Encounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn lone_drone() -> Encounter {
+        let mut g = Encounter::yard();
+        g.bots.retain(|b| b.drone.is_some());
+        g.bots[0].pos = Pos { x: 2., y: 0. };
+        g.players[0].weapon = Weapon::assemble(super::super::weapon::Gun::Stick, [None; 3], None);
+        g.yard.as_mut().unwrap().started = true;
+        g
+    }
+
+    #[test]
+    fn dive_locks_then_hits_once_and_leaves_a_melee_window() {
+        for (x, dash, height, hp) in [
+            (0., false, 0., 78),
+            (0., true, 0., 100),
+            (0., false, 1.2, 100),
+            (3., false, 0., 100),
+        ] {
+            let mut g = lone_drone();
+            g.step([0.; 3], false, None);
+            for _ in 0..41 {
+                g.step([x, height, 0.], false, None);
+            }
+            assert_eq!(g.bots[0].hp, 75);
+            assert_eq!(g.players[0].hp, 100);
+            g.step([x, height, 0.], dash, None);
+            assert_eq!(g.players[0].hp, hp);
+            assert_eq!(g.bots[0].location(), (0., 0.));
+            assert_eq!(g.bots[0].hp, 23);
+            for _ in 0..30 {
+                g.step([0.; 3], false, None);
+            }
+            assert_eq!(g.kills, 1);
+        }
+    }
+
+    #[test]
+    fn drone_recovers_without_contact_and_can_be_shot_in_flight() {
+        let mut g = lone_drone();
+        g.players[0].weapon.damage = 0;
+        for _ in 0..133 {
+            g.step([0.; 3], false, None);
+        }
+        assert_eq!(g.players[0].hp, 78);
+        g.step([0.; 3], false, None);
+        assert!(g.bots[0].airborne());
+        let mut g = lone_drone();
+        g.players[0].weapon = Weapon::preset(false);
+        g.step([0.; 3], false, None);
+        assert_eq!(g.bots[0].hp, 40);
+    }
+
+    #[test]
+    fn shooter_locks_three_independent_shots_and_reloads_in_melee_range() {
+        for (x, dash, hp) in [(0., false, 86), (0., true, 100), (2., false, 100)] {
+            let mut g = lone_drone();
+            g.bots[0].drone = Some(super::super::drone::Drone::new(true));
+            g.bots[0].pos.x = 10.;
+            for tick in 1..=78 {
+                g.step([0.; 3], false, None);
+                assert_eq!(
+                    g.plasma.len(),
+                    match tick {
+                        1..=47 => 0,
+                        48..=62 => 1,
+                        63..=77 => 2,
+                        _ => 3,
+                    }
+                );
+            }
+            assert!(g.bots[0].pos.y.abs() > 1.);
+            assert_eq!(g.players[0].hp, 100);
+            for _ in 0..37 {
+                g.step([x, 0., 0.], dash, None);
+            }
+            assert_eq!(g.players[0].hp, hp);
+            assert!(g.plasma.is_empty());
+            assert!(!g.bots[0].airborne());
+            let (a, b) = g.bots[0].location();
+            assert!((a.hypot(b) - 4.).abs() < 0.01);
+            for _ in 0..40 {
+                g.step([a, 0., b], false, None);
+            }
+            assert_eq!(g.kills, 1);
+        }
+    }
+
+    #[test]
+    fn modifiers_preserve_class_and_drone_budget() {
+        let mut g = Encounter::yard();
+        for _ in 0..8 {
+            g.spawn_pair(Pos::default());
+        }
+        assert_eq!(g.bots.iter().filter(|b| b.drone.is_some()).count(), 1);
+        let armored = &mut g.bots[8];
+        assert_eq!(armored.modifier, Modifier::Armored);
+        armored.hurt(40);
+        assert_eq!((armored.hp, armored.max_hp), (70, 100));
+        assert_eq!(g.bots[19].pace(), 1.25);
+        g.ticks = 10 * 60 * HZ;
+        for _ in 0..8 {
+            g.spawn_pair(Pos::default());
+        }
+        assert_eq!(g.bots.iter().filter(|b| b.drone.is_some()).count(), 3);
+        assert!(
+            g.bots
+                .iter()
+                .any(|b| b.drone.is_some() && b.modifier == Modifier::Armored)
+        );
+    }
+
     #[test]
     fn blueprint_targeting() {
         use crate::domain::{blueprint::Blueprint::*, kit::Kit, weapon::Gun};

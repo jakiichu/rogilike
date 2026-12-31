@@ -283,7 +283,22 @@ func _ready() -> void:
         [Vector3(0,0.8,0.32),Vector3(0.74,0.27,0.09),"211d2b"],
         [Vector3(0,0.8,0.38),Vector3(0.46,0.1,0.04),"ffcb32"]]))
     add_child(fight)
-    fight.build(bots.mesh)
+    var drone_parts := [
+        [Vector3(0,0.65,0),Vector3(0.82,0.54,0.85),"25374e"],
+        [Vector3(0,0.72,0.44),Vector3(0.56,0.16,0.08),"5efaff"],
+        [Vector3(0,0.36,0),Vector3(0.45,0.26,0.45),"ff5632"],
+        [Vector3(0,0.78,0),Vector3(1.95,0.14,0.28),"5885ad"]]
+    for side in [-1,1]:
+        drone_parts.append([Vector3(side*0.83,0.72,0),Vector3(0.42,0.48,0.68),"233143"])
+        drone_parts.append([Vector3(side*0.83,0.44,0),Vector3(0.32,0.12,0.48),"60faff"])
+        drone_parts.append([Vector3(side*0.83,1.0,0),Vector3(0.49,0.12,0.77),"42d9eb"])
+    var bomber := model(drone_parts)
+    for part in drone_parts:
+        if part[2] in ["5efaff","60faff","42d9eb"]: part[2] = "ff773c"
+    for side in [-1,1]:
+        drone_parts.append([Vector3(side*0.52,0.5,0.46),Vector3(0.23,0.24,1.1),"242130"])
+        drone_parts.append([Vector3(side*0.52,0.5,1.04),Vector3(0.26,0.26,0.15),"ffb339"])
+    fight.build(bots.mesh,bomber,model(drone_parts))
     fight.visible = false
     var tracer := BoxMesh.new()
     tracer.size = Vector3(0.042,0.042,0.27)

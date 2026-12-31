@@ -1,6 +1,9 @@
 use super::combat::{input, snapshot};
 use goblin_sim::application::garage::{FLOORS, Garage};
-use goblin_sim::domain::encounter::Encounter;
+use goblin_sim::domain::{
+    drone,
+    encounter::{Encounter, Modifier},
+};
 use godot::prelude::*;
 
 #[derive(GodotClass)]
@@ -104,7 +107,27 @@ impl GarageSim {
             frame.set("boss_index", -1);
             let mut progress = vec![0_i32; sites.list.len()];
             let mut elites = 0_i64;
+            // Solo-only metadata, indexed by the same slot as the shared combat snapshot.
+            let mut traits = PackedFloat32Array::new();
             for (i, b) in self.game.view().bots.iter().enumerate() {
+                traits.push(match b.modifier {
+                    Modifier::None => 0.,
+                    Modifier::Armored => 1.,
+                    Modifier::Swift => 2.,
+                });
+                if let Some(d) = &b.drone {
+                    let [x, z] = d.target();
+                    traits.extend([
+                        d.altitude(),
+                        x,
+                        z,
+                        d.warning as f32,
+                        u8::from(d.impact) as f32,
+                        u8::from(d.shooter) as f32,
+                    ]);
+                } else {
+                    traits.extend([-1., 0., 0., 0., 0., 0.]);
+                }
                 if let Some(boss) = &b.boss
                     && b.hp > 0
                 {
@@ -132,6 +155,12 @@ impl GarageSim {
             }
             frame.set("events", PackedInt32Array::from(progress.as_slice()));
             frame.set("elites", elites);
+            let plasma: PackedFloat32Array =
+                self.game.plasma().iter().flat_map(|p| p.path()).collect();
+            frame.set("plasma", plasma);
+            frame.set("plasma_radius", drone::PLASMA_RADIUS);
+            frame.set("enemy_traits", traits);
+            frame.set("dive_radius", drone::RADIUS);
             let (ticks, pad) = self.game.yard_status();
             frame.set("phase_seconds", ticks.div_ceil(60));
             frame.set("evacuation", self.game.evacuation_ready());

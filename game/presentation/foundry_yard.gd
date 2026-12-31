@@ -12,6 +12,9 @@ var pads: PackedVector2Array
 func elevation(z: float,_x := 0.0) -> float:
     return clampf((absf(z)-LOW)/(HIGH-LOW),0,1)*RISE
 
+func flight_height(point: Vector3) -> float:
+    return elevation(point.z,point.x)+3.1
+
 func tilt(point: Vector3) -> Vector3:
     if absf(point.z)>LOW and absf(point.z)<HIGH:
         return Vector3(-signf(point.z)*atan2(RISE,HIGH-LOW),0,0)

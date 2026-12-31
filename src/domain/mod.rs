@@ -3,6 +3,7 @@ pub mod benchmark;
 pub mod blueprint;
 pub mod boss;
 pub mod district;
+pub mod drone;
 pub mod encounter;
 pub mod loadout;
 pub mod player;

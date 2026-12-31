@@ -18,6 +18,54 @@ func run() -> void:
     scene.set_physics_process(false)
     g.enter(false)
     var hero = scene.hero
+    for map_seed in [-1,1234]:
+        g.enter(false,map_seed)
+        var fight = scene.fight
+        if map_seed>=0:
+            var over_gap := Vector3(12,0,12)
+            check(g.yard.elevation(over_gap.z,over_gap.x)<-10 and g.yard.flight_height(over_gap)>0,"fly over void")
+        var drone: int = fight.robots.find_custom(func(body): return body.visible and body.mesh==fight.drone_mesh)
+        check(drone>=0,"opening drone %d" % map_seed)
+        if drone<0: continue
+        for i in 180:
+            g.tick()
+            if fight.warnings[drone].visible: break
+        check(fight.warnings[drone].visible and fight.robots[drone].position.y>2 and "Дрон" in fight.banner.text,"airborne warning %d" % map_seed)
+        if DisplayServer.get_name()!="headless":
+            scene.cam.follow(hero,0)
+            scene.cam.reset_physics_interpolation()
+            hero.reset_physics_interpolation()
+            for j in 3: await RenderingServer.frame_post_draw
+            root.get_texture().get_image().save_png("/tmp/goblin-drone%d.png" % map_seed)
+        for i in 42: g.tick()
+        check(not fight.warnings[drone].visible and fight.robots[drone].position.y<0.1,"drone landed %d" % map_seed)
+    g.enter(false)
+    for i in 2000:
+        g.frame = g.sim.step(Vector3.ZERO,true,2|32)
+        if g.frame.plasma.size()==15: break
+    scene.fight.present(hero,0,g.frame)
+    var shooter: int = scene.fight.robots.find_custom(func(body): return body.visible and body.mesh==scene.fight.shooter_mesh)
+    check(shooter>=0 and scene.fight.bolts[2].visible and scene.fight.targets[2].visible,"shooter fires three visible plasma shots")
+    if shooter>=0:
+        for i in 38: g.frame = g.sim.step(Vector3.ZERO,true,0)
+        scene.fight.present(hero,0,g.frame)
+        check(scene.fight.robots[shooter].position.y<0.1 and not scene.fight.bolts[0].visible,"shooter lands and plasma clears")
+    g.enter(false)
+    var armor_seen := false
+    var turbo_seen := false
+    for i in 2000:
+        g.frame = g.sim.step(Vector3.ZERO,true,2|32)
+        var traits: PackedFloat32Array = g.frame.enemy_traits
+        for t in range(0,traits.size(),scene.fight.TRAIT_STRIDE):
+            var slot: int = t/scene.fight.TRAIT_STRIDE
+            if traits[t]==0 or g.frame.robots[slot*8+2]<=0: continue
+            scene.fight.present(hero,0,g.frame)
+            var title: String = scene.fight.labels[slot].text
+            armor_seen = armor_seen or "БРОНЯ" in title
+            turbo_seen = turbo_seen or "ТУРБО" in title
+        if armor_seen and turbo_seen: break
+    check(armor_seen and turbo_seen,"both elite modifiers shown on reinforcements")
+    g.enter(false)
     for side in [-1,1]:
         hero.restart()
         var direction := Vector3(0,0,side)

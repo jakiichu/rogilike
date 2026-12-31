@@ -15,9 +15,18 @@ func _draw() -> void:
     if garage.frame.hatch!=Vector2.ZERO:
         draw_arc(garage.frame.hatch*scale_map,6,0,TAU,20,Color("ffce40"),2)
     var data: PackedFloat32Array = garage.frame.robots
+    var traits: PackedFloat32Array = garage.frame.enemy_traits
     for i in range(0,data.size(),8):
         if data[i+2]>0:
-            draw_circle(Vector2(data[i],data[i+1])*scale_map,4 if data[i+3]>100 else 3,Color("ff65d5") if garage.frame.elites & (1<<int(i/8)) else Color("ff6558"))
+            var slot := int(i/8)
+            var t: int = slot*garage.arena.fight.TRAIT_STRIDE
+            var pos := Vector2(data[i],data[i+1])*scale_map
+            if traits[t+1]>=0:
+                draw_colored_polygon(PackedVector2Array([pos+Vector2(-4,-3),pos+Vector2(4,-3),pos+Vector2(0,4)]),Color("ff9933" if traits[t+6]>0 else "69faff"))
+            else:
+                draw_circle(pos,4 if data[i+3]>100 else 3,Color("ff65d5") if garage.frame.elites & (1<<slot) else Color("ff6558"))
+            if traits[t]>0:
+                draw_arc(pos,5,0,TAU,12,garage.arena.fight.MOD_COLORS[int(traits[t])],1.5)
     var dest := Vector2(yard.destination.x,yard.destination.z)*scale_map
     if not garage.frame.generator: draw_rect(Rect2(dest-Vector2.ONE*5,Vector2.ONE*10),Color("67dfff"),false,2)
     if garage.frame.evacuation: draw_circle(dest,5,Color("50ffc0"))

@@ -115,6 +115,14 @@ func elevation(z: float,x := 0.0) -> float:
     var r: Vector3 = ramps[key]
     return r.y+(x-key.x)*r.x+(z-key.y)*r.z
 
+# Extend each deck into a gentle approach slope over open air.
+func flight_height(point: Vector3) -> float:
+    var height := -4.0
+    for center: Vector3 in layout.centers:
+        var edge: float = maxf(absf(point.x-center.x),absf(point.z-center.z))-layout.half
+        height = maxf(height,center.y-maxf(edge,0)*0.45)
+    return height+3.1
+
 func tilt(point: Vector3) -> Vector3:
     var r: Vector3 = ramps.get(key_at(point.x,point.z),Vector3.ZERO)
     return Vector3(-atan(r.z),0,atan(r.x))
