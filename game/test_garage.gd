@@ -37,6 +37,31 @@ func run() -> void:
     root.add_child(scene)
     for i in 5: await physics_frame
     var g = scene.garage
+    var menu = scene.pause_menu
+    press(KEY_ESCAPE)
+    await process_frame
+    check(paused and menu.visible and menu.lobby.disabled,"escape opens lobby pause")
+    press(KEY_ESCAPE)
+    check(not paused and not menu.visible,"escape resumes")
+    g.enter(false)
+    press(KEY_ESCAPE)
+    var frozen: int = g.frame.ticks
+    press(KEY_F9)
+    for i in 4: await physics_frame
+    check(paused and g.frame.ticks==frozen and not menu.lobby.disabled,"pause freezes run and blocks shortcuts")
+    if DisplayServer.get_name()!="headless":
+        await RenderingServer.frame_post_draw
+        root.get_texture().get_image().save_png("/tmp/goblin-pause.png")
+    click(menu.resume)
+    for i in 3: await physics_frame
+    check(not paused and g.frame.ticks>frozen and not g.home,"resume same run")
+    press(KEY_I)
+    press(KEY_ESCAPE)
+    check(not g.inventory.visible and not menu.visible,"inventory consumes escape")
+    press(KEY_ESCAPE)
+    await process_frame
+    click(menu.lobby)
+    check(not paused and not menu.visible and g.home,"pause returns to lobby")
     scene.set_physics_process(false)
     check(g.home and g.visible and g.frame.timers.size()==4,"garage on launch")
     if DisplayServer.get_name()!="headless":

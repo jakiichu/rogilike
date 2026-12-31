@@ -1,6 +1,7 @@
 extends Node3D
 
 @export var start_in_garage := false
+var pause_menu := preload("res://presentation/pause_menu.gd").new()
 var garage := preload("res://presentation/garage.gd").new()
 
 const PRESETS = [[200,500,false],[1000,3000,false],[1000,3000,true],[5000,10000,true]]
@@ -338,6 +339,8 @@ func _ready() -> void:
     args.erase("standard-input")
     add_child(garage)
     garage.build(self)
+    add_child(pause_menu)
+    pause_menu.lobby_requested.connect(return_to_lobby)
     if not args.is_empty() and args[0] in ["host","join"]:
         coop = Coop.new()
         coop.name = "Coop"
@@ -440,9 +443,30 @@ func retry_gate() -> void:
     cam.follow(hero,0)
     cam.reset_physics_interpolation()
 
+func return_to_lobby() -> void:
+    if coop:
+        if multiplayer.multiplayer_peer: multiplayer.multiplayer_peer.close()
+        multiplayer.multiplayer_peer = null
+        coop.mate.queue_free()
+        coop.queue_free()
+        coop = null
+    if raiding:
+        run.retreat()
+        raiding = false
+    garage.enter(true)
+
 func _input(event: InputEvent) -> void:
+    if pause_menu.visible: return
     if garage.inventory.visible:
         if garage.inventory.command(event): get_viewport().set_input_as_handled()
+        return
+    if not (bench or capture or workshop.visible) and event is InputEventKey and event.pressed and not event.echo and KEY_ESCAPE in [event.keycode,event.physical_keycode]:
+        get_viewport().set_input_as_handled()
+        garage.buttons = 0
+        hero.wants_dash = false
+        hero.wants_slam = false
+        hero.jump_buffer = 0
+        pause_menu.open(garage.active and garage.home,coop!=null)
         return
     controller.observe(event)
     if not coop and not workshop.visible and not raiding and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_8 and not (bench or capture):
@@ -473,7 +497,7 @@ func _input(event: InputEvent) -> void:
         fight.sim.choose(0,serial,choice)
 
 func _unhandled_input(event: InputEvent) -> void:
-    if workshop.visible or garage.inventory.visible: return
+    if pause_menu.visible or workshop.visible or garage.inventory.visible: return
     if garage.active:
         if event is InputEventKey and event.pressed and event.physical_keycode in [KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7]:
             garage.leave()
@@ -513,12 +537,6 @@ func _unhandled_input(event: InputEvent) -> void:
                 if event.button_index==JOY_BUTTON_BACK:
                     open_workshop("Выезд прерван. Оружие и карманы сохранены.")
                     return
-    if event.is_action_pressed("ui_cancel"):
-        if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-            Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-        else:
-            get_tree().quit()
-        return
     if bench or capture: return
     if event is InputEventMouseButton and event.pressed:
         match event.button_index:
@@ -573,6 +591,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(dt: float) -> void:
     if workshop.visible or garage.inventory.visible: return
     if playing and fight.finished: return
+    if pause_menu.visible:
+        if coop:
+            coop.tick(dt,Vector3.ZERO,false,false,0,0)
+            cam.follow(hero,dt)
+        return
     var was_enabled := controller.enabled
     controller.refresh()
     if controller.enabled and not was_enabled and DisplayServer.get_name()!="headless":
