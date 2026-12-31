@@ -104,7 +104,6 @@ func set_slide(active: bool) -> void:
     sliding = active
     capsule.height = 1.04 if sliding else 1.94
     shape.position.y = capsule.height / 2
-    visual.scale.y = 0.54 if sliding else 1.0
 
 # Turn without losing launch speed. Counter-steering still brakes.
 func steer(flat: Vector3, wish: Vector3, rate: float, dt: float) -> Vector3:

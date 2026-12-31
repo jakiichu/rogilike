@@ -5,6 +5,7 @@ var garage := preload("res://presentation/garage.gd").new()
 
 const PRESETS = [[200,500,false],[1000,3000,false],[1000,3000,true],[5000,10000,true]]
 const Coop = preload("res://presentation/coop.gd")
+const GoblinVisual = preload("res://presentation/goblin_visual.gd")
 var coop: Coop
 var run := Workshop.new()
 var battle := Battle.new()
@@ -242,17 +243,9 @@ func _ready() -> void:
     scenery()
     build_course()
     training = not (bench or capture)
-    var player := [
-        [Vector3(0,0.8,0),Vector3(0.85,0.92,0.56),"ea5723"],
-        [Vector3(0,1.56,0),Vector3(1,0.67,0.76),"80de34"],
-        [Vector3(0,1.65,-0.38),Vector3(1.05,0.26,0.15),"121729"],
-        [Vector3(0,1,0.42),Vector3(0.73,0.79,0.4),"29364b"],
-        [Vector3(0,1,0.64),Vector3(0.45,0.17,0.04),"27ffde"]]
-    for side in [-1,1]:
-        player.append([Vector3(side*0.67,1.64,0),Vector3(0.42,0.28,0.19),"8dec40"])
-        player.append([Vector3(side*0.27,0.27,0),Vector3(0.38,0.54,0.55),"172133"])
-        player.append([Vector3(side*0.29,1.66,-0.46),Vector3(0.25,0.13,0.05),"5afffb"])
-    place(hero.visual,model(player))
+    var goblin := GoblinVisual.new()
+    goblin.body = hero
+    hero.visual.add_child(goblin)
     hero.visual.add_child(arms)
     arms.position.y = 0.94
     var handle := [
