@@ -26,6 +26,7 @@ pub struct CombatView<'a> {
     pub strike: (f32, f32),
     pub countdown: u32,
     pub splash: f32,
+    pub reach: f32,
     pub crafting: &'a [Crafting],
 }
 
@@ -138,6 +139,7 @@ impl Combat {
             strike: g.strike,
             countdown: g.countdown,
             splash: g.players[0].weapon.radius,
+            reach: g.players[0].weapon.reach,
         }
     }
 }

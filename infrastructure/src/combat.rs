@@ -113,6 +113,7 @@ pub fn snapshot(g: CombatView<'_>) -> VarDictionary {
         sheet.set("slots", slots);
         sheet.set("revision", c.revision);
         sheet.set("radius", w.radius);
+        sheet.set("reach", w.reach);
     }
     let [local, other] = perks;
     vdict! {
@@ -120,6 +121,6 @@ pub fn snapshot(g: CombatView<'_>) -> VarDictionary {
         "partner_hp":g.partner_hp,"split":g.split as i32,"revive":g.revive,"robots":robots,"hits":hits,"hp":g.hp,"kills":g.kills as i32,"group":g.group as i32,
         "remaining":g.remaining as i32,"wait":g.wait,"complete":g.complete,"ticks":g.ticks,
         "strike":Vector3::new(g.strike.0,0.04,g.strike.1),"countdown":g.countdown,
-        "splash":g.splash
+        "splash":g.splash,"reach":g.reach
     }
 }

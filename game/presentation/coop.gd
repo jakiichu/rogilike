@@ -169,8 +169,14 @@ func display(frame: Dictionary) -> void:
     var second := hits.slice(frame.split)
     frame.hits = first if lan.hosting else second
     var origin := mate.position+Vector3.UP
-    for hit in (second if lan.hosting else first):
-        fight.trace(origin,hit,frame.other_perks.radius)
+    var remote: PackedVector3Array = second if lan.hosting else first
+    for i in remote.size():
+        var hit := remote[i]
+        if i==0 and frame.other_perks.slots[0]<2:
+            fight.slash(mate,hit,frame.other_perks.get("reach",3.2),false,true)
+            fight.splash(hit,frame.other_perks.radius)
+        else:
+            fight.trace(origin,hit,frame.other_perks.radius)
         origin = hit
     fight.present(arena.hero,arena.cam.yaw,frame,true)
     fight.finished = frame.ended

@@ -14,12 +14,9 @@ func surface(node: Node3D, point: Vector3, offset: float) -> void:
         node.rotation = yard.tilt(point)
 
 var arms: Node3D
-var swing: Tween
-var slash_sprite: Sprite3D
-var slash_texture: Texture2D
-const SLASH_PATH := "res://art/vfx/slash_sheet.png"
-const SLASH_FRAMES := 6
-const SLASH_FRAME_TIME := 0.05
+const MeleeArc = preload("res://presentation/melee_arc.gd")
+var swing: MeleeArc
+var partner_swing: MeleeArc
 const KINDS := ["stick","hammer","ratchet","riveter"]
 const GUNS := ["Палка","Кувалда","Трещотка","Заклёпочник"]
 var held := {}
@@ -139,8 +136,8 @@ func build(robot: Mesh) -> void:
         station.hide()
 
 func reset(active: bool, mods: bool) -> void:
-    if swing and swing.is_valid(): swing.kill()
-    slash_sprite = null
+    if is_instance_valid(swing): swing.stop()
+    if is_instance_valid(partner_swing): partner_swing.stop()
     melee = raid != null and raid.preview(-1,-1).melee
     visible = active
     for child in get_children():
@@ -189,46 +186,16 @@ func splash(end: Vector3, radius: float) -> void:
         tween.tween_property(pulse,"scale",Vector3(radius,1,radius),0.14)
         tween.tween_callback(pulse.queue_free)
 
-# Six-frame crescent slash sprite: appears in a few frames and fades out.
-func slash(point: Vector3, size: float) -> void:
-    if slash_texture == null:
-        if not FileAccess.file_exists(SLASH_PATH):
-            return
-        var img := Image.load_from_file(SLASH_PATH)
-        if img == null:
-            return
-        slash_texture = ImageTexture.create_from_image(img)
-    if slash_sprite != null and is_instance_valid(slash_sprite):
-        slash_sprite.queue_free()
-    if swing and swing.is_valid():
-        swing.kill()
-    var sprite := Sprite3D.new()
-    sprite.texture = slash_texture
-    sprite.hframes = SLASH_FRAMES
-    sprite.vframes = 1
-    sprite.frame = 0
-    sprite.pixel_size = 0.011 * size
-    sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-    sprite.shaded = false
-    sprite.double_sided = true
-    sprite.no_depth_test = true
-    sprite.transparent = true
-    sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-    effects.add_child(sprite)
-    sprite.global_position = point
-    sprite.reset_physics_interpolation()
-    slash_sprite = sprite
-    var tween := create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
-    swing = tween
-    for f in range(1, SLASH_FRAMES):
-        tween.tween_interval(SLASH_FRAME_TIME)
-        tween.tween_callback(_slash_frame.bind(sprite, f))
-    tween.tween_interval(SLASH_FRAME_TIME)
-    tween.tween_callback(sprite.queue_free)
-
-func _slash_frame(sprite: Sprite3D, frame: int) -> void:
-    if is_instance_valid(sprite):
-        sprite.frame = frame
+func slash(hero: Node3D, hit: Vector3, reach: float, spin := false, partner := false) -> void:
+    var arc := partner_swing if partner else swing
+    if not is_instance_valid(arc):
+        arc = MeleeArc.new()
+        hero.add_child(arc)
+        if partner: partner_swing = arc
+        else: swing = arc
+    var direction := (hit-hero.global_position).slide(Vector3.UP)
+    if direction.length_squared()<0.001: direction = -hero.global_basis.z
+    arc.play(direction,reach,spin)
 
 func bearing(offset: Vector3, yaw: float) -> String:
     var local := offset.rotated(Vector3.UP,-yaw)
@@ -291,8 +258,8 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
         var hit: Vector3 = state.hits[i]
         if yard: hit.y += yard.elevation(hit.z,hit.x)
         if melee and i==0:
-            # No attack animation: a slash sprite appears at the target instead.
-            slash(Vector3(hit.x, hit.y + 1.0, hit.z), clampf(state.splash, 2.0, 4.5))
+            var reach: float = state.perks.get("reach",state.reach)
+            slash(hero,hit,reach)
             splash(hit,state.splash)
         else:
             trace(start,hit,state.splash)

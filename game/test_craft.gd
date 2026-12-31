@@ -38,7 +38,16 @@ func run() -> void:
         await physics_frame
         if scene.fight.swing: break
     check(scene.fight.swing!=null and scene.arms.get_child(0).mesh==scene.held.stick,"visible melee attack")
+    var arc = scene.fight.swing
+    check(arc.visible and arc.get_parent()==scene.hero,"melee arc follows hero")
+    for i in 3: await physics_frame
     await shot("gob-swing")
+    var before: Vector3 = arc.global_position
+    scene.hero.position += Vector3.RIGHT
+    check(arc.global_position.is_equal_approx(before+Vector3.RIGHT),"slash travels with hero during hit")
+    scene.hero.position -= Vector3.RIGHT
+    for i in 10: await physics_frame
+    check(not arc.visible,"slash fades between attacks")
     scene.open_workshop()
     shop.toggle_gun()
     check(shop.gun_name()=="Кувалда" and shop.run.preview(-1,-1).blast>0,"hammer")

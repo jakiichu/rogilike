@@ -21,7 +21,6 @@ var arena
 var active := false
 var home := true
 var buttons := 0
-var skill_swing: Tween
 var frame := {}
 var cards := []
 var prompt := Label.new()
@@ -235,7 +234,7 @@ func equip(slot: int, variant: int) -> void:
             charge_light.hide()
             arena.arms.get_child(0).mesh = arena.held[arena.fight.KINDS[variant]]
             frame.charge = 0
-            if arena.fight.swing and arena.fight.swing.is_valid(): arena.fight.swing.kill()
+            if arena.fight.swing: arena.fight.swing.stop()
         inventory.refresh(frame)
         render()
 
@@ -351,7 +350,7 @@ func tick() -> void:
     bubble.visible = frame.shield>0
     for i in mini(wearables.size(),3): wearables[i].visible = frame.variants[i]!=0
     if previous!=frame.gun:
-        if fight.swing and fight.swing.is_valid(): fight.swing.kill()
+        if fight.swing: fight.swing.stop()
     fight.melee = frame.gun<2
     arena.arms.get_child(0).mesh = arena.held[fight.KINDS[frame.gun]]
     fight.present(hero,arena.cam.yaw,frame)
@@ -359,8 +358,7 @@ func tick() -> void:
     charge_light.scale = Vector3.ONE*(0.15+0.65*(1.0-frame.charge))
     if frame.cast:
         if frame.gun<2:
-            # Skill shows a bigger slash sprite around the goblin instead of an arm swing.
-            fight.slash(hero.position+Vector3.UP*1.0, 4.2 if frame.gun==0 else 3.4)
+            fight.slash(hero,hero.global_position,5.0 if frame.gun==0 else 3.8,true)
             fight.splash(hero.position,5.0 if frame.gun==0 else 3.8)
         else:
             fight.trace(hero.position+Vector3.UP,frame.target,0.0 if frame.gun==2 else 5.0)

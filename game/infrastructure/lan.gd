@@ -99,6 +99,10 @@ func publish(frame: Dictionary) -> void:
         for field in FIELDS: progress.append(frame[key][field])
         packet.erase(key)
     for key in ["level","xp","threshold"]: packet.erase(key)
+    # Append both ranges without shifting the original stat fields.
+    progress.append(frame.perks.reach)
+    progress.append(frame.other_perks.reach)
+    packet.erase("reach")
     packet.p = progress
     packet.erase("splash")
     packet.s = frame.perks.slots + frame.other_perks.slots
@@ -121,6 +125,10 @@ func unpack(frame: Dictionary) -> void:
         perks.slots = frame.s.slice(0,14) if key=="perks" else frame.s.slice(14)
         frame[key] = perks
     frame.erase("s")
+    if data.size()>=i+2:
+        frame.perks.reach = data[i]
+        frame.other_perks.reach = data[i+1]
+    frame.reach = frame.other_perks.get("reach",3.2)
     frame.splash = frame.other_perks.radius
 
 @rpc("authority","call_remote","unreliable_ordered",2)
