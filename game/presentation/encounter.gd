@@ -65,7 +65,7 @@ func build(robot: Mesh) -> void:
     gold.albedo_color = Color("ffae22")
     white.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     elite.albedo_color = Color("fd4282")
-    for i in 32:
+    for i in 33:
         var body := mesh_node(robot,self)
         robots.append(body)
         warnings.append(ring(Color("ff3524"),self))
@@ -225,7 +225,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
         var k := i*STRIDE
         var body: MeshInstance3D = robots[i]
         var fresh := not body.visible
-        body.visible = k<data.size() and data[k+2]>0
+        body.visible = k<data.size() and data[k+2]>0 and i!=state.get("boss_index",-1)
         warnings[i].hide()
         if not body.visible: continue
         var heavy := data[k+3]>100
@@ -290,6 +290,9 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
         finished = true
         banner.text = "Гоблин погиб   •   Уничтожено %d\nR / Back   Повторить" % state.kills
         if raid: banner.text = "Гоблин погиб  •  Оружие и карманы сохранены\nR / Back   В мастерскую"
+    elif state.complete and yard:
+        # The solo simulation already checked the exit and interaction.
+        finished = true
     elif state.complete:
         exit_marker.show()
         var offset: Vector3 = (exit_marker.position-hero.position).slide(Vector3.UP)

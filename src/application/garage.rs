@@ -162,15 +162,14 @@ impl Garage {
         }
         if !self.home {
             self.sites.focus(input.position);
-            if buttons & USE != 0
-                && self.combat.0.evacuation_ready()
-                && self.combat.0.at_exit(input.position)
-            {
-                self.combat.0.evacuate();
-                self.combat.0.impacts.clear();
-                return;
-            }
-            if buttons & USE != 0
+            if buttons & USE != 0 && self.combat.0.at_exit(input.position) {
+                if self.combat.0.evacuation_ready() {
+                    self.combat.0.evacuate();
+                    self.combat.0.impacts.clear();
+                    return;
+                }
+                self.combat.0.start_generator();
+            } else if buttons & USE != 0
                 && let Some((id, kind)) = self.sites.interact()
             {
                 if let Kind::Siren(level) = kind {
@@ -255,6 +254,9 @@ impl Garage {
             }
         }
     }
+    pub fn generator_started(&self) -> bool {
+        self.combat.0.generator_started()
+    }
     pub fn evacuation_ready(&self) -> bool {
         self.combat.0.evacuation_ready()
     }
@@ -301,6 +303,36 @@ mod tests {
     }
 
     #[test]
+    fn generator_is_optional_until_triggered_and_resets() {
+        let mut game = Garage::default();
+        game.enter(false);
+        let mut input = CombatInput {
+            position: [0., 0., -52.],
+            dashing: true,
+            ..Default::default()
+        };
+        game.advance(input, 0);
+        assert!(!game.generator_started());
+        game.advance(input, USE);
+        for _ in 0..250 {
+            game.advance(input, USE);
+        }
+        assert_eq!(
+            game.view().bots.iter().filter(|b| b.boss.is_some()).count(),
+            1
+        );
+        assert_eq!(game.view().remaining + game.view().kills, 5);
+        assert!(!game.evacuation_ready());
+        assert_eq!(game.yard_status().1, None);
+        input.slam = Some((200., 5000));
+        game.advance(input, 0);
+        assert!(game.evacuation_ready());
+        assert!(!game.view().complete);
+        game.enter(false);
+        assert!(!game.generator_started() && !game.evacuation_ready());
+    }
+
+    #[test]
     fn active_siren_blocks_evacuation_until_reward() {
         let mut game = Garage::default();
         game.enter(false);
@@ -311,7 +343,7 @@ mod tests {
         };
         game.advance(input, 0);
         assert!(!game.view().complete);
-        assert!(game.combat.0.evacuation_ready());
+        assert!(!game.combat.0.evacuation_ready());
         let [x, z] = game.sites.list[10].at;
         input.position = [x, 0., z];
         input.slam = None;
@@ -321,9 +353,10 @@ mod tests {
         input.position = [0., 0., -52.];
         game.advance(input, USE);
         assert!(!game.view().complete);
+        assert!(!game.generator_started());
         input.slam = Some((200., 1500));
         game.advance(input, 0);
-        assert!(game.combat.0.evacuation_ready());
+        assert!(!game.combat.0.evacuation_ready());
         assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 2);
         assert_eq!(game.kit().blueprint, Blueprint::Pending);
         assert!(!game.choose_blueprint(3));
@@ -377,7 +410,7 @@ mod tests {
         input.slam = Some((200., 1000));
         game.advance(input, 0);
         assert!(!game.view().complete);
-        assert!(game.combat.0.evacuation_ready());
+        assert!(!game.combat.0.evacuation_ready());
         assert_eq!(game.kit().artifacts.stacks.iter().sum::<u8>(), 5);
     }
     #[test]
@@ -411,6 +444,17 @@ mod tests {
             },
             USE,
         );
+        assert!(game.generator_started());
+        assert!(!game.view().complete);
+        let mut exit = CombatInput {
+            position: [0., 0., -52.],
+            dashing: true,
+            slam: Some((200., 5000)),
+        };
+        game.advance(exit, USE);
+        assert!(game.evacuation_ready());
+        exit.slam = None;
+        game.advance(exit, USE);
         assert!(game.view().complete);
         assert!(game.view().kills >= 32);
         assert_eq!(

@@ -103,9 +103,24 @@ impl GarageSim {
                 );
                 frame.set("legendary_only", pool[3] == total);
             }
+            frame.set("generator", self.game.generator_started());
+            frame.set("boss_index", -1);
             let mut progress = vec![0_i32; sites.list.len()];
             let mut elites = 0_i64;
             for (i, b) in self.game.view().bots.iter().enumerate() {
+                if let Some(boss) = &b.boss
+                    && b.hp > 0
+                {
+                    frame.set("boss_index", i as i32);
+                    frame.set(
+                        "boss",
+                        vdict! {
+                            "hp":b.hp,"max_hp":b.max_hp,"slam":boss.slam,"impact":boss.impact,
+                            "left":boss.ticks_left,"duration":boss.duration,"radius":boss.radius,
+                            "target":Vector3::new(boss.target[0],0.,boss.target[1])
+                        },
+                    );
+                }
                 if let Some(id) = b.event
                     && b.hp > 0
                 {

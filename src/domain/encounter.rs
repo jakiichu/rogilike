@@ -31,6 +31,7 @@ pub struct Bot {
     pub flash: u32,
     just_killed: bool,
     pub event: Option<usize>,
+    pub boss: Option<super::boss::Boss>,
 }
 impl Bot {
     fn new(pos: Pos, heavy: bool) -> Self {
@@ -45,6 +46,7 @@ impl Bot {
             flash: 0,
             just_killed: false,
             event: None,
+            boss: None,
         }
     }
     pub fn location(&self) -> (f32, f32) {
@@ -148,14 +150,36 @@ impl Encounter {
         )
     }
     pub(crate) fn evacuation_ready(&self) -> bool {
-        self.yard.is_some()
-            && self.ticks >= 60 * HZ
-            && !self.bots.iter().any(|b| b.hp > 0 && b.event.is_some())
+        self.generator_started()
+            && !self
+                .bots
+                .iter()
+                .any(|b| b.hp > 0 && (b.boss.is_some() || b.event.is_some()))
+    }
+    pub(crate) fn generator_started(&self) -> bool {
+        self.yard.as_ref().is_some_and(|y| y.started)
+    }
+    pub(crate) fn start_generator(&mut self) {
+        if self.generator_started() || self.bots.iter().any(|b| b.hp > 0 && b.event.is_some()) {
+            return;
+        }
+        let [x, _, z] = self.exit_center();
+        let Some(yard) = &mut self.yard else { return };
+        yard.started = true;
+        yard.pending = None;
+        self.countdown = 0;
+        let mut boss = Bot::new(Pos { x: x + 5.5, y: z }, true);
+        boss.max_hp = 2400 + 300 * (self.group as i32 - 1);
+        boss.hp = boss.max_hp;
+        boss.boss = Some(super::boss::Boss::new());
+        self.insert_bot(boss);
+    }
+    fn exit_center(&self) -> [f32; 3] {
+        self.district()
+            .map_or([0., 6., -52.], |m| m.islands[m.exit].center)
     }
     pub(crate) fn at_exit(&self, [x, height, z]: [f32; 3]) -> bool {
-        let [ex, _, ez] = self
-            .district()
-            .map_or([0., 6., -52.], |m| m.islands[m.exit].center);
+        let [ex, _, ez] = self.exit_center();
         height.abs() <= 0.2 && (x - ex).powi(2) + (z - ez).powi(2) <= 4.
     }
     pub(crate) fn evacuate(&mut self) {
@@ -481,7 +505,7 @@ impl Encounter {
             }
             return;
         }
-        if self.yard.is_some() {
+        if self.yard.is_some() && !self.generator_started() {
             self.group = Reinforcements::phase(self.ticks) + 1;
             let alive = self
                 .bots
@@ -527,6 +551,17 @@ impl Encounter {
             let motion = motion[target];
             let delta = inputs[target].pos().minus(bot.pos);
             let distance = delta.len2().sqrt();
+            if let Some(boss) = &mut bot.boss {
+                let hot = bot.hp * 2 <= bot.max_hp;
+                if boss.advance(bot.pos, inputs[target].pos(), hot) && distance > 2. {
+                    let dir =
+                        district.map_or(delta, |map| map.steer(bot.pos, inputs[target].pos()));
+                    bot.pos = bot
+                        .pos
+                        .offset(dir.unit(), if hot { 6.0 } else { 4.5 } / HZ as f32);
+                }
+                continue;
+            }
             let heavy = bot.max_hp > 100;
             if heavy && distance < 2.55 && bot.recovery == 0 {
                 bot.windup = 28;
@@ -569,10 +604,10 @@ impl Encounter {
                 } else {
                     Pos { x: 1., y: 0. }
                 };
-                if a.windup == 0 {
+                if a.windup == 0 && a.boss.is_none() {
                     a.pos = a.pos.offset(push, (1.35 - d) * 0.5);
                 }
-                if b.windup == 0 {
+                if b.windup == 0 && b.boss.is_none() {
                     b.pos = b.pos.offset(push, (d - 1.35) * 0.5);
                 }
             }
@@ -603,6 +638,12 @@ impl Encounter {
         // Slam kills resolve first. One shared grace period prevents pile-up deaths.
         for b in &mut self.bots {
             if b.hp == 0 {
+                continue;
+            }
+            if let Some(boss) = &b.boss {
+                if let Some(damage) = boss.damage(inputs[0].pos()) {
+                    self.players[0].take_hit(damage, inputs[0].dashing, inputs[0].position[1]);
+                }
                 continue;
             }
             let heavy = b.max_hp > 100;
@@ -644,7 +685,7 @@ impl Encounter {
             .map_or(if self.hard || self.group >= 2 { 210 } else { 0 }, |p| {
                 p.press_period
             });
-        if press_period > 0 && left > 0 {
+        if !self.generator_started() && press_period > 0 && left > 0 {
             if self.countdown == 0 && self.ticks.is_multiple_of(press_period) {
                 let target = self.players.iter().position(|p| p.hp > 0).unwrap_or(leader);
                 let aim = inputs[target].pos().offset(motion[target], 36.);
@@ -821,8 +862,28 @@ mod tests {
             assert!(!g.cleared());
         }
         assert_eq!(g.yard_status().0, 0);
-        assert!(g.evacuation_ready());
+        assert!(!g.evacuation_ready());
     }
+    #[test]
+    fn guardian_attacks_only_on_impact_and_can_be_dodged() {
+        for (height, dashing, expected) in [(0., false, 60), (1.2, false, 100), (0., true, 100)] {
+            let mut g = Encounter::yard();
+            g.bots.clear();
+            g.start_generator();
+            g.players[0].weapon.damage = 0;
+            let position = [0., 0., -52.];
+            for _ in 0..123 {
+                g.step(position, false, None);
+            }
+            assert_eq!(g.players[0].hp, 100);
+            g.step([0., height, -52.], dashing, None);
+            assert_eq!(g.players[0].hp, expected);
+            assert!(g.bots[0].boss.as_ref().unwrap().impact);
+            g.step(position, false, None);
+            assert_eq!(g.players[0].hp, expected);
+        }
+    }
+
     #[test]
     fn yard_warns_again_if_player_reaches_hatch() {
         let mut g = Encounter::yard();

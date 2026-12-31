@@ -62,16 +62,6 @@ func build_map(arena,sim: GarageSim,plan: Dictionary) -> void:
             parts.append([c+Vector3.UP*0.06,Vector3(4,0.05,4),"14262f"])
             for j in [-1,0,1]:
                 parts.append([c+Vector3(0,0.1,j),Vector3(3-abs(j),0.04,0.38),color])
-        if i==plan.exit:
-            var sign := Label3D.new()
-            sign.position = c+Vector3.UP*5
-            sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-            sign.text = "ЭВАКУАЦИЯ"
-            sign.modulate = Color("7affc9")
-            sign.font_size = 66
-            sign.pixel_size = 0.025
-            sign.outline_size = 12
-            add_child(sign)
     var bridges := {}
     for i in range(0,plan.links.size(),2):
         var a: Vector3 = plan.centers[plan.links[i]]
@@ -160,4 +150,3 @@ func draw_map(radar: Control, factor: float) -> void:
         var pos := Vector2(key)*factor
         var size: Vector2 = Vector2.ONE*layout.half*factor
         radar.draw_rect(Rect2(pos-size,2*size),Color(TINT[layout.kinds[i]],0.56))
-        if i==layout.exit: radar.draw_arc(pos,8,0,TAU,20,Color("6bffc7"),2)

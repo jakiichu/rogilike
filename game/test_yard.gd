@@ -47,14 +47,28 @@ func run() -> void:
         hero.position = g.yard.destination
         var pos: Vector3 = hero.position
         pos.y = 0
-        g.frame = g.sim.step(pos,true,8)
-        check(g.frame.at_exit and not g.frame.complete,"early exit blocked %d" % seed_value)
-        for i in 3600: g.frame = g.sim.step(pos,true,0)
-        check(g.frame.evacuation and not g.frame.complete,"optional exit %d" % seed_value)
-        for i in 3600: g.frame = g.sim.step(pos,true,0)
+        g.frame = g.sim.step(pos,true,0)
+        check(g.frame.at_exit and not g.frame.evacuation and g.guardian.station.visible,"generator at exit %d" % seed_value)
+        for i in 7200: g.frame = g.sim.step(pos,true,0)
         g.render()
         check(g.frame.group==2 and "02:00" in g.timer.text,"threat rises %d" % seed_value)
         g.buttons = 8
         g.tick()
-        check(g.frame.complete and scene.fight.finished and g.frame.remaining>0,"evacuate under pressure %d" % seed_value)
+        check(g.guardian.machine.visible and g.health.visible and g.frame.boss.max_hp==2700,"summon boss %d" % seed_value)
+        for i in 64: g.frame = g.sim.step(pos,true,0)
+        g.tick()
+        check(g.guardian.boundary.visible and g.frame.hatch==Vector2.ZERO,"boss telegraph %d" % seed_value)
+        if DisplayServer.get_name()!="headless":
+            scene.cam.follow(hero,0)
+            scene.cam.reset_physics_interpolation()
+            hero.reset_physics_interpolation()
+            for j in 3: await RenderingServer.frame_post_draw
+            root.get_texture().get_image().save_png("/tmp/goblin-boss%d.png" % seed_value)
+        for i in 3000:
+            g.frame = g.sim.step(pos,true,2|32)
+            if g.frame.evacuation: break
+        check(g.frame.evacuation and not g.frame.complete,"defeat opens exit %d" % seed_value)
+        g.buttons = 8
+        g.tick()
+        check(g.frame.complete and scene.fight.finished,"manual evacuation %d" % seed_value)
     quit(1 if failed else 0)

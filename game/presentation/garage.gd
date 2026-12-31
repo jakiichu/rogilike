@@ -27,6 +27,8 @@ var prompt := Label.new()
 const THREATS := ["Низкая","Умеренная","Высокая","Тяжёлая","Критическая","Экстрим"]
 const HEAT := ["65efba","aee96c","ffdb68","ff994d","ff6356","ff4378"]
 var timer := Label.new()
+var guardian := preload("res://presentation/foundry_boss.gd").new()
+var health := ColorRect.new()
 var stages: Array[ColorRect] = []
 var rewards: Array[Dictionary] = []
 var notice_ticks := 0
@@ -51,6 +53,8 @@ func build(scene) -> void:
     arena = scene
     arena.add_child(yard)
     arena.add_child(sites)
+    arena.add_child(guardian)
+    guardian.build(arena)
     for arg in OS.get_cmdline_user_args():
         if arg.begins_with("seed=") and arg.substr(5).is_valid_int():
             requested_seed = arg.substr(5).to_int() & 0xffffffff
@@ -132,6 +136,9 @@ func build(scene) -> void:
         bar.size = Vector2(44,4)
         timer.add_child(bar)
         stages.append(bar)
+    health.position = Vector2(10,64)
+    health.size = Vector2(280,7)
+    timer.add_child(health)
     prompt.position = Vector2(0,546)
     prompt.size.x = 1280
     prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -173,6 +180,7 @@ func build(scene) -> void:
     overlay.hide()
 
 func restore_floor() -> void:
+    guardian.hide()
     sites.reset()
     yard.activate(false)
     if yard!=fixed_yard:
@@ -335,7 +343,11 @@ func tick() -> void:
     if not home: pos.y = maxf(0,pos.y-yard.elevation(pos.z,pos.x))
     var old_events: PackedInt32Array = frame.get("events",PackedInt32Array())
     var old_stacks: PackedByteArray = frame.get("artifacts",PackedByteArray())
+    var fighting: bool = frame.get("boss_index",-1)>=0
     frame = sim.step(pos,hero.dashed_this_tick,buttons)
+    if fighting and frame.boss_index<0 and frame.hp>0:
+        rewards.push_front({"text":"Клепатор уничтожен    •    Вернись к выходу","color":Color("50ffc0")})
+        notice_ticks = 180
     for i in old_events.size():
         if old_events[i]==0 and frame.events[i]>0:
             rewards.append({"text":"Сирена включена    •    Уничтожь отряд со звёздами"})
@@ -385,7 +397,9 @@ func tick() -> void:
             fight.trace(hero.position+Vector3.UP,frame.target,0.0 if frame.gun==2 else 5.0)
             fight.splash(frame.target,0.8)
     if home: fight.banner.text = ""
-    else: fight.exit_marker.visible = frame.evacuation
+    else:
+        guardian.refresh(fight,hero,frame)
+        fight.exit_marker.visible = frame.evacuation
     if fight.finished: fight.banner.text = ("Эвакуация успешна!" if frame.complete else "Гоблин погиб") + "   •   R / Back   В гараж"
     render()
 
@@ -422,11 +436,15 @@ func render() -> void:
     var at_exit: bool = not home and frame.at_exit and not arena.fight.finished
     if at_exit:
         if frame.evacuation: hint = ("E / △" if pad.playstation else "E / Y")+"   Эвакуироваться"
-        elif sites.active: hint = "Для эвакуации закончи активные сирены"
-        else: hint = "Эвакуация откроется на 01:00"
+        elif frame.boss_index>=0: hint = "Уничтожь Клепатора"
+        elif sites.active: hint = "Сначала закончи активные сирены"
+        else: hint = ("E / △" if pad.playstation else "E / Y")+"   Запустить генератор   •   Вызвать Клепатора"
     var show_reward: bool = notice_ticks>0 and not at_exit and (home or frame.nearby<0)
     prompt.text = rewards[0].text if show_reward else hint
     prompt.modulate = rewards[0].get("color",Color("ffcf78")) if show_reward else Color.WHITE
+    if frame.has("boss") and frame.boss.left>0 and not arena.fight.finished:
+        prompt.text = ("Удар по земле" if frame.boss.slam else "Обстрел")+"   •   %.1f с   •   Рывок или прыжок" % (frame.boss.left/60.0)
+        prompt.modulate = Color("ffcf78")
     var info := "ГАРАЖ   /   01     •     0   Полигон"
     timer.visible = not home
     if not home:
@@ -438,8 +456,23 @@ func render() -> void:
         timer.add_theme_color_override("font_color",Color(HEAT[level]))
         for i in stages.size():
             stages[i].color = Color(HEAT[i]) if i<=level else Color("374959")
+        health.visible = frame.boss_index>=0
+        if frame.generator:
+            for bar in stages: bar.hide()
+            if health.visible:
+                var b: Dictionary = frame.boss
+                var hot: bool = b.hp*2<=b.max_hp
+                health.size.x = 280.0*b.hp/b.max_hp
+                health.color = Color("ff5340" if hot else "ffb447")
+                timer.add_theme_color_override("font_color",health.color)
+                timer.text = "%02d:%02d    •    КЛЕПАТОР" % [int(seconds/60),seconds%60]
+                timer.text += "\n%s%d / %d ОЗ" % ["Перегрев   " if hot else "",b.hp,b.max_hp]
+            else: timer.text = "%02d:%02d\nКлепатор уничтожен" % [int(seconds/60),seconds%60]
+        else:
+            for bar in stages: bar.show()
         info = "%s   •   Врагов %d" % [yard.sector(arena.hero.position.z,arena.hero.position.x),frame.remaining]
         if frame.evacuation: info += "   •   Выход открыт"
+        elif not frame.generator: info += "   •   Генератор %d м" % roundi(yard.destination.distance_to(arena.hero.position))
         if yard!=fixed_yard: info += "\nSeed %d    •    F9 новая   /   F10 повтор" % map_seed
         info += "\nМонеты   %d    •    Убито %d    •    R / Back   В гараж" % [frame.coins,frame.kills]
         if sites.active: info += "\nСирены · врагов осталось"+sites.active

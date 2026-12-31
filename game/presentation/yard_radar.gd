@@ -18,7 +18,12 @@ func _draw() -> void:
     for i in range(0,data.size(),8):
         if data[i+2]>0:
             draw_circle(Vector2(data[i],data[i+1])*scale_map,4 if data[i+3]>100 else 3,Color("ff65d5") if garage.frame.elites & (1<<int(i/8)) else Color("ff6558"))
-    if garage.frame.evacuation: draw_circle(Vector2(yard.destination.x,yard.destination.z)*scale_map,5,Color("50ffc0"))
+    var dest := Vector2(yard.destination.x,yard.destination.z)*scale_map
+    if not garage.frame.generator: draw_rect(Rect2(dest-Vector2.ONE*5,Vector2.ONE*10),Color("67dfff"),false,2)
+    if garage.frame.evacuation: draw_circle(dest,5,Color("50ffc0"))
+    if garage.frame.boss_index>=0:
+        var k: int = garage.frame.boss_index*8
+        draw_circle(Vector2(data[k],data[k+1])*scale_map,7,Color("ff7429"))
     var point := Vector2(hero.position.x,hero.position.z)*scale_map
     var forward := Vector2.UP.rotated(-garage.arena.cam.yaw)
     draw_colored_polygon(PackedVector2Array([point+forward*13,point+forward.rotated(2.3)*7,point+forward.rotated(-2.3)*7]),Color.WHITE)

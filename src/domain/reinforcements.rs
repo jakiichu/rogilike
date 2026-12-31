@@ -45,6 +45,7 @@ const LEVELS: [Pressure; 6] = [
 pub(super) struct Reinforcements {
     pub map: Option<Box<super::district::District>>,
     pub evacuated: bool,
+    pub started: bool,
     pub pairs: usize,
     next: u32,
     serial: usize,
@@ -76,7 +77,7 @@ impl Reinforcements {
         pads: impl Iterator<Item = [f32; 2]>,
     ) -> Option<Pos> {
         let pressure = Self::pressure(ticks);
-        if self.evacuated || alive + 2 > pressure.limit {
+        if self.started || alive + 2 > pressure.limit {
             self.pending = None;
             return None;
         }
