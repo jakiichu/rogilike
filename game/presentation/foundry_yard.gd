@@ -39,11 +39,16 @@ func draw_map(radar: Control,factor: float) -> void:
     radar.draw_circle(roof_boost*factor,3,Color("65eaff"))
     radar.draw_circle(boost*factor,3,Color("63ffbd"))
 
-func player_sector(point: Vector3) -> String:
+func deck_at(point: Vector3) -> int:
     for i in range(0,decks_data.size(),5):
-        if point.y < decks_data[i+1]-0.05: continue
+        if point.y < decks_data[i+1]-0.08: continue
         if absf(point.x-decks_data[i])<=decks_data[i+3]/2 and absf(point.z-decks_data[i+2])<=decks_data[i+4]/2:
-            return "ТРУБЫ" if i==decks_data.size()-5 else "КРЫША"
+            return i
+    return -1
+
+func player_sector(point: Vector3) -> String:
+    var i := deck_at(point)
+    if i>=0: return "ТРУБЫ" if i==decks_data.size()-5 else "КРЫША"
     return sector(point.z,point.x)
 
 func sector(z: float,x := 0.0) -> String:

@@ -131,13 +131,103 @@ impl Layout {
         }
     }
 
+    // 0 is terrain. The pipes and the main hangar roof share a walkable surface.
+    pub(super) fn level(&self, p: Pos, height: f32) -> usize {
+        for (i, [x, y, z, w, d]) in self.decks.iter().copied().enumerate() {
+            if terrain(p) + height >= y - 0.08
+                && (p.x - x).abs() <= w / 2.
+                && (p.y - z).abs() <= d / 2.
+            {
+                return if i == 3 { 1 } else { i + 1 };
+            }
+        }
+        0
+    }
+
+    pub(super) fn rise(&self, level: usize, p: Pos) -> f32 {
+        if level == 0 {
+            0.
+        } else {
+            self.decks[level - 1][1] - terrain(p)
+        }
+    }
+
+    pub(super) fn bound(&self, level: usize, p: Pos) -> Pos {
+        if level == 0 {
+            return self.constrain(p);
+        }
+        let clamp = |[x, _, z, w, d]: [f32; 5]| Pos {
+            x: p.x.clamp(x - w / 2. + 0.35, x + w / 2. - 0.35),
+            y: p.y.clamp(z - d / 2. + 0.35, z + d / 2. - 0.35),
+        };
+        let roof = clamp(self.decks[level - 1]);
+        if level == 1 {
+            // Overlap the two surfaces at their seam. A sideways nudge on the
+            // narrow pipe must not snap a robot back to the hangar.
+            let mut pipe = self.decks[3];
+            pipe[2] -= pipe[2].signum() * 0.5;
+            pipe[4] += 1.;
+            let walkway = clamp(pipe);
+            if walkway.minus(p).len2() < roof.minus(p).len2() {
+                return walkway;
+            }
+        }
+        roof
+    }
+
+    pub(super) fn route(&self, level: usize, a: Pos, goal: Pos, lead: Pos) -> Pos {
+        if level == 0 {
+            return self.steer(a, goal, lead);
+        }
+        if level == 1 {
+            let sign = self.decks[3][2].signum();
+            let on_pipe = |p: Pos| p.y * sign > 17.;
+            if on_pipe(a) != on_pipe(goal) {
+                let junction = Pos {
+                    x: -57.,
+                    y: 16. * sign,
+                };
+                if on_pipe(a) || (a.x + 57.).abs() > 1.4 {
+                    return junction.minus(a);
+                }
+            }
+        }
+        self.bound(level, goal).minus(a)
+    }
+
+    pub(super) fn access(&self, level: usize, side: f32) -> Pos {
+        let [x, _, z, _, _] = self.decks[level - 1];
+        Pos {
+            x: 41.5 * x.signum(),
+            y: match level {
+                1 => {
+                    if side < 0. {
+                        12. * z.signum()
+                    } else {
+                        -z.signum()
+                    }
+                }
+                2 => z,
+                _ => 12. * side,
+            },
+        }
+    }
+
     // Inputs are heights above the underlying terrain, including when standing on a deck.
-    pub(super) fn sight(&self, a: Pos, height: f32, b: Pos, air: f32) -> bool {
-        if !self.clear(a, b) {
+    pub(super) fn sight(&self, a: Pos, height: f32, b: Pos, offset: f32) -> bool {
+        let from = terrain(a) + height + 1.;
+        let to = terrain(b) + 0.8 + offset;
+        if self.stacks.iter().enumerate().any(|(i, &r)| {
+            let top = terrain(Pos { x: r[0], y: r[1] })
+                + match i {
+                    8 | 9 => 7.,
+                    10 | 11 => 24.,
+                    _ => 4.,
+                };
+            from.min(to) < top && crosses(a, b, r, 0.)
+        }) {
             return false;
         }
-        let from = terrain(a) + height + 1.;
-        let to = terrain(b) + 0.8 + air * 3.1;
         for [x, y, z, w, d] in self.decks {
             if (from >= y) == (to >= y) {
                 continue;
@@ -285,12 +375,21 @@ mod tests {
         for seed in 0..24 {
             let layout = Layout::generate(seed);
             for &[x, y] in &layout.pads {
+                let access = |n, s| {
+                    let a = layout.access(n, s);
+                    [a.x, a.y]
+                };
                 for [gx, gy] in [
                     [0., 0.],
                     [0., layout.exit[2]],
                     layout.crane,
                     [54., 0.],
                     [-52., 0.],
+                    access(1, -1.),
+                    access(1, 1.),
+                    access(2, 1.),
+                    access(3, -1.),
+                    access(3, 1.),
                 ] {
                     let b = Pos { x: gx, y: gy };
                     let mut a = Pos { x, y };

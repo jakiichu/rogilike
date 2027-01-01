@@ -28,7 +28,18 @@ pub enum Modifier {
     Armored,
     Swift,
 }
+struct Crossing {
+    edge: Pos,
+    landing: Pos,
+    deck: usize,
+    up: bool,
+    tick: u32,
+}
+
 pub struct Bot {
+    level: usize,
+    crossing: Option<Crossing>,
+    pub rise: f32,
     pub modifier: Modifier,
     pub drone: Option<super::drone::Drone>,
     pos: Pos,
@@ -47,6 +58,9 @@ impl Bot {
         let hp = if heavy { 210 } else { 100 };
         Self {
             pos,
+            level: 0,
+            crossing: None,
+            rise: 0.,
             hp,
             max_hp: hp,
             modifier: Modifier::None,
@@ -66,13 +80,59 @@ impl Bot {
     pub fn reach(&self) -> f32 {
         if self.max_hp > 100 { 3. } else { 2.1 }
     }
+    fn offset(&self) -> f32 {
+        self.rise + self.drone.as_ref().map_or(0., |d| 3.1 * d.altitude())
+    }
+
+    // Approach the outside lip before gaining height. Finish a committed crossing
+    // even if the hero jumps off, so a change of target never snaps the bot.
+    fn change_level(&mut self, l: &scrapyard::Layout, goal: usize, side: f32, speed: f32) -> bool {
+        if let Some(c) = &mut self.crossing {
+            c.tick += 1;
+            let t = c.tick as f32 / 42.;
+            let u = if c.up { t } else { 1. - t };
+            self.pos = c
+                .edge
+                .offset(c.landing.minus(c.edge), ((u - 0.65) / 0.35).clamp(0., 1.));
+            self.rise = l.rise(c.deck, self.pos) * (u / 0.65).min(1.)
+                + 1.2 * (u * std::f32::consts::PI).sin();
+            if c.tick == 42 {
+                self.level = if c.up { c.deck } else { 0 };
+                self.crossing = None;
+            }
+            return true;
+        }
+        if self.level == goal {
+            return false;
+        }
+        let up = self.level == 0;
+        let deck = if up { goal } else { self.level };
+        let edge = l.access(deck, side);
+        let landing = Pos {
+            x: 47. * edge.x.signum(),
+            ..edge
+        };
+        let next = if up { edge } else { landing };
+        let delta = next.minus(self.pos);
+        if delta.len2() < 0.8 * 0.8 {
+            self.crossing = Some(Crossing {
+                edge: if up { self.pos } else { edge },
+                landing: if up { landing } else { self.pos },
+                up,
+                deck,
+                tick: 0,
+            });
+        } else {
+            let dir = l.route(self.level, self.pos, next, delta);
+            self.pos = self.pos.offset(dir.unit(), speed / HZ as f32);
+        }
+        true
+    }
     fn visible_from(&self, layout: &scrapyard::Layout, origin: Pos, height: f32) -> bool {
-        layout.sight(
-            origin,
-            height,
-            self.pos,
-            self.drone.as_ref().map_or(0., |d| d.altitude()),
-        )
+        layout.sight(origin, height, self.pos, self.offset())
+    }
+    fn in_melee_plane(&self, level: usize) -> bool {
+        self.level == level && self.crossing.is_none() && !self.airborne()
     }
     fn airborne(&self) -> bool {
         self.drone.as_ref().is_some_and(|d| d.altitude() > 0.)
@@ -393,6 +453,8 @@ impl Encounter {
         let Some(skill) = k.pending.take() else {
             return false;
         };
+        let level = scrap.map_or(0, |l| l.level(origin, height));
+        let mut center_height = height;
         let (center, radius, damage) = match skill {
             Skill::Spin => (origin, 5., 145),
             Skill::Quake => (origin, 3.8, 280),
@@ -418,6 +480,7 @@ impl Encounter {
                     target.hurt(420);
                     (target.pos, 0., 0)
                 } else {
+                    center_height = target.offset();
                     (target.pos, 5., 230)
                 }
             }
@@ -425,19 +488,9 @@ impl Encounter {
         if radius > 0. {
             for b in &mut self.bots {
                 if b.hp > 0
-                    && (skill == Skill::ExplosiveBolt || !b.airborne())
+                    && (skill == Skill::ExplosiveBolt || b.in_melee_plane(level))
                     && b.pos.minus(center).len2() <= radius * radius
-                    && scrap.is_none_or(|l| {
-                        b.visible_from(
-                            l,
-                            center,
-                            if skill == Skill::ExplosiveBolt {
-                                0.
-                            } else {
-                                height
-                            },
-                        )
-                    })
+                    && scrap.is_none_or(|l| b.visible_from(l, center, center_height))
                 {
                     b.hurt(damage);
                 }
@@ -453,10 +506,13 @@ impl Encounter {
             return;
         }
         let start = self.impacts.len();
-        if !self.players[index].ready(height) {
+        let level = self.layout.as_ref().map_or(0, |l| l.level(player, height));
+        let floor = self.layout.as_ref().map_or(0., |l| l.rise(level, player));
+        if !self.players[index].ready(height - floor) {
             return;
         }
         let mut origin = player;
+        let mut source_height = height;
         let mut visited = [usize::MAX; 7];
         for bounce in 0..=self.players[index].weapon.bounces {
             let range = if bounce == 0 {
@@ -469,12 +525,15 @@ impl Encounter {
             for (i, b) in self.bots.iter().enumerate() {
                 let d = b.pos.minus(origin).len2();
                 if b.hp > 0
-                    && (!self.players[index].weapon.melee() || bounce > 0 || !b.airborne())
+                    && (!self.players[index].weapon.melee()
+                        || bounce > 0
+                        || b.in_melee_plane(level))
                     && !visited.contains(&i)
                     && d <= closest
-                    && self.layout.as_ref().is_none_or(|l| {
-                        b.visible_from(l, origin, if bounce == 0 { height } else { 0. })
-                    })
+                    && self
+                        .layout
+                        .as_ref()
+                        .is_none_or(|l| b.visible_from(l, origin, source_height))
                 {
                     closest = d;
                     target = Some(i);
@@ -483,6 +542,7 @@ impl Encounter {
             let Some(i) = target else { break };
             visited[bounce] = i;
             origin = self.bots[i].pos;
+            source_height = self.bots[i].offset();
             self.impacts.push((origin.x, origin.y));
             self.hit(index, i, bounce);
         }
@@ -493,13 +553,20 @@ impl Encounter {
     }
     fn hit(&mut self, index: usize, i: usize, bounce: usize) {
         let origin = self.bots[i].pos;
+        let offset = self.bots[i].offset();
         let p = &mut self.players[index];
         let crit = p.kit.as_mut().is_some_and(|k| k.artifacts.critical());
         let damage = p.upgrades.damage(p.weapon.hit_damage(bounce));
         self.bots[i].hurt(if crit { damage * 2 } else { damage });
         if p.weapon.blast > 0 {
             for b in &mut self.bots {
-                if b.hp > 0 && b.pos.minus(origin).len2() <= p.weapon.radius * p.weapon.radius {
+                if b.hp > 0
+                    && b.pos.minus(origin).len2() <= p.weapon.radius * p.weapon.radius
+                    && self
+                        .layout
+                        .as_ref()
+                        .is_none_or(|l| b.visible_from(l, origin, offset))
+                {
                     b.hurt(p.upgrades.damage(p.weapon.blast));
                 }
             }
@@ -528,6 +595,11 @@ impl Encounter {
             }
             let along = delta.dot(axis);
             let inside = match mode {
+                // The upgraded sweep also catches airborne drones on this tier.
+                Blueprint::Sweep => {
+                    self.bots[i].level
+                        == self.layout.as_ref().map_or(0, |l| l.level(player, height))
+                }
                 Blueprint::Fan => along >= 0.866 * delta.len2().sqrt(),
                 Blueprint::Pierce => along >= 0. && delta.len2() - along * along <= 1.,
                 _ => true,
@@ -560,10 +632,15 @@ impl Encounter {
                 continue;
             }
             let origin = bot.pos;
+            let offset = bot.offset();
             kit.explosions.push((origin.x, origin.y));
             for target in &mut self.bots {
                 if target.hp > 0
                     && target.pos.minus(origin).len2() <= super::artifacts::RADIUS.powi(2)
+                    && self
+                        .layout
+                        .as_ref()
+                        .is_none_or(|l| target.visible_from(l, origin, offset))
                 {
                     target.hurt(damage);
                 }
@@ -629,6 +706,10 @@ impl Encounter {
             }
             return;
         }
+        let hero = inputs[0].pos();
+        let height = inputs[0].position[1];
+        let level = self.layout.as_ref().map_or(0, |l| l.level(hero, height));
+        let jump = height - self.layout.as_ref().map_or(0., |l| l.rise(level, hero));
         if self.yard.is_some() && !self.generator_started() {
             self.group = Reinforcements::phase(self.ticks) + 1;
             let alive = self
@@ -642,7 +723,8 @@ impl Encounter {
                     inputs[0].pos(),
                     motion[0],
                     alive,
-                    self.layout.iter().flat_map(|l| l.pads.iter().copied()),
+                    self.layout.as_deref(),
+                    level,
                 )
             }) {
                 self.spawn_pair(pad);
@@ -660,12 +742,15 @@ impl Encounter {
             self.players[0].take_hit(25, inputs[0].dashing, inputs[0].position[1]);
         }
         self.plasma.retain_mut(|shot| {
-            shot.advance(inputs[0].pos(), || {
-                self.players[0].take_hit(14, inputs[0].dashing, inputs[0].position[1]);
+            let shot_level = shot.level;
+            shot.advance(hero, || {
+                if shot_level == level {
+                    self.players[0].take_hit(14, inputs[0].dashing, jump);
+                }
             })
         });
         let before = self.remaining();
-        for bot in &mut self.bots {
+        for (slot, bot) in self.bots.iter_mut().enumerate() {
             if bot.hp == 0 {
                 continue;
             }
@@ -688,7 +773,11 @@ impl Encounter {
             let distance = delta.len2().sqrt();
             if let Some(boss) = &mut bot.boss {
                 let hot = bot.hp * 2 <= bot.max_hp;
-                if boss.advance(bot.pos, inputs[target].pos(), hot) && distance > 2. {
+                let chase = boss.advance(bot.pos, inputs[target].pos(), hot, level);
+                if boss.ticks_left == boss.duration && boss.duration > 0 {
+                    boss.rise = scrap.map_or(0., |l| l.rise(boss.level, hero));
+                }
+                if chase && distance > 2. {
                     let dir = if let Some(layout) = scrap {
                         layout.steer(bot.pos, inputs[target].pos(), delta)
                     } else {
@@ -706,14 +795,44 @@ impl Encounter {
                 } else {
                     pressure.map_or(1., |p| p.speed)
                 };
+            if let Some(l) = scrap
+                && bot.drone.as_ref().is_none_or(|d| d.free())
+                && bot.change_level(
+                    l,
+                    level,
+                    if slot % 2 == 0 { -1. } else { 1. },
+                    pace * if bot.drone.is_some() {
+                        10.
+                    } else if bot.interceptor {
+                        8.4
+                    } else if bot.max_hp > 100 {
+                        4.8
+                    } else {
+                        6.8
+                    },
+                )
+            {
+                continue;
+            }
             if let Some(drone) = &mut bot.drone {
                 let goal = inputs[target].pos();
                 let goal = district.map_or(goal, |map| map.constrain(goal));
-                drone.advance(&mut bot.pos, goal, pace, district, &mut self.plasma);
+                drone.advance(
+                    &mut bot.pos,
+                    goal,
+                    pace,
+                    district,
+                    scrap.map(|l| (l, bot.level)),
+                    &mut self.plasma,
+                );
                 continue;
             }
             let heavy = bot.max_hp > 100;
-            if heavy && distance < 2.55 && bot.recovery == 0 {
+            if heavy
+                && distance < 2.55
+                && bot.recovery == 0
+                && scrap.is_none_or(|l| bot.visible_from(l, hero, height))
+            {
                 bot.windup = 28;
             } else if distance > 0.85 {
                 // Aim ahead on the approach, then home in at close range.
@@ -727,7 +846,7 @@ impl Encounter {
                     (delta, 6.8)
                 };
                 let direction = if let Some(layout) = scrap {
-                    layout.steer(bot.pos, inputs[target].pos(), direction)
+                    layout.route(bot.level, bot.pos, inputs[target].pos(), direction)
                 } else {
                     district.map_or(direction, |map| map.steer(bot.pos, inputs[target].pos()))
                 };
@@ -738,10 +857,12 @@ impl Encounter {
         for i in 0..self.bots.len() {
             let (left, right) = self.bots.split_at_mut(i);
             let a = &mut right[0];
-            if a.hp == 0 || a.drone.is_some() {
+            if a.hp == 0 || a.drone.is_some() || a.crossing.is_some() {
                 continue;
             }
-            for b in left.iter_mut().filter(|b| b.hp > 0 && b.drone.is_none()) {
+            for b in left.iter_mut().filter(|b| {
+                b.hp > 0 && b.drone.is_none() && b.level == a.level && b.crossing.is_none()
+            }) {
                 let delta = a.pos.minus(b.pos);
                 let d = delta.len2().sqrt();
                 if d >= 1.35 {
@@ -768,9 +889,10 @@ impl Encounter {
         let edge = limit - 0.7;
         for b in &mut self.bots {
             if let Some(layout) = scrap
-                && !b.airborne()
+                && b.crossing.is_none()
             {
-                b.pos = layout.constrain(b.pos);
+                b.pos = layout.bound(b.level, b.pos);
+                b.rise = layout.rise(b.level, b.pos);
             }
             if let Some(map) = district
                 && b.drone.is_none()
@@ -784,8 +906,8 @@ impl Encounter {
                     && p.hp > 0
                     && b.hp > 0
                     && b.pos.minus(input.pos()).len2() <= r * r
-                    && (input.position[1] < 1.5
-                        || scrap.is_none_or(|l| b.visible_from(l, input.pos(), input.position[1])))
+                    && b.level == level
+                    && b.crossing.is_none()
                 {
                     b.hurt(power);
                 }
@@ -799,16 +921,23 @@ impl Encounter {
             }
             if let Some(drone) = &b.drone {
                 if drone.impact
+                    && b.level == level
+                    && scrap.is_none_or(|l| b.visible_from(l, hero, height))
                     && b.pos.minus(inputs[0].pos()).len2() <= super::drone::RADIUS.powi(2)
                 {
-                    self.players[0].take_hit(22, inputs[0].dashing, inputs[0].position[1]);
+                    self.players[0].take_hit(22, inputs[0].dashing, jump);
                 }
                 continue;
             }
             if let Some(boss) = &b.boss {
-                if let Some(damage) = boss.damage(inputs[0].pos()) {
-                    self.players[0].take_hit(damage, inputs[0].dashing, inputs[0].position[1]);
+                if boss.level == level
+                    && let Some(damage) = boss.damage(inputs[0].pos())
+                {
+                    self.players[0].take_hit(damage, inputs[0].dashing, jump);
                 }
+                continue;
+            }
+            if b.crossing.is_some() {
                 continue;
             }
             let heavy = b.max_hp > 100;
@@ -822,10 +951,16 @@ impl Encounter {
                 let contact = dist <= if heavy { 1.25 * 1.25 } else { 1.05 * 1.05 };
                 if p.hp > 0
                     && (contact || (swing && dist <= b.reach().powi(2)))
+                    && b.level == level
+                    && scrap.is_none_or(|l| b.visible_from(l, input.pos(), input.position[1]))
                     && p.take_hit(
                         if heavy { 35 } else { 15 },
                         input.dashing,
-                        input.position[1],
+                        if scrap.is_some() {
+                            jump
+                        } else {
+                            input.position[1]
+                        },
                     )
                 {
                     b.windup = 0;
@@ -927,6 +1062,113 @@ mod tests {
             Pos { x: -57., y: -25. },
             0.
         ));
+    }
+
+    #[test]
+    fn walkers_reach_roofs_pipes_and_return_to_the_floor() {
+        for seed in [0, 3] {
+            let mut g = Encounter::seeded_yard(seed);
+            g.yard.as_mut().unwrap().started = true;
+            g.players[0].weapon.damage = 0;
+            let sign = g.layout.as_ref().unwrap().decks[3][2].signum();
+            for (x, z, level) in [(-57., sign * 26., 1), (-52., -sign * 14., 2), (54., 0., 3)] {
+                let p = Pos { x, y: z };
+                let h = g.layout.as_ref().unwrap().rise(level, p);
+                g.bots = vec![Bot::new(Pos::default(), false)];
+                for _ in 0..1100 {
+                    g.step([x, h, z], false, None);
+                    if g.players[0].hp < 100 {
+                        break;
+                    }
+                }
+                assert_eq!(g.bots[0].level, level);
+                assert_eq!(g.players[0].hp, 85, "{:?}", g.bots[0].pos);
+                g.players[0].hp = 100;
+                for _ in 0..1100 {
+                    g.step([0.; 3], false, None);
+                    if g.players[0].hp < 100 {
+                        break;
+                    }
+                }
+                assert_eq!(g.bots[0].level, 0);
+                assert_eq!(g.players[0].hp, 85, "{:?}", g.bots[0].pos);
+                g.players[0].hp = 100;
+            }
+        }
+    }
+
+    #[test]
+    fn roof_is_a_melee_floor_and_dives_cannot_follow_through_it() {
+        for drop in [false, true] {
+            let mut g = lone_drone();
+            let roof = [-53., 8.325, -6.];
+            for _ in 0..900 {
+                g.step(roof, false, None);
+                if g.bots[0].drone.as_ref().unwrap().warning > 0 {
+                    break;
+                }
+            }
+            assert_eq!(g.bots[0].level, 1);
+            for _ in 0..42 {
+                g.step(if drop { [-53., 0., -6.] } else { roof }, false, None);
+            }
+            assert_eq!(g.players[0].hp, if drop { 100 } else { 78 });
+            assert_eq!(g.bots[0].hp, if drop { 75 } else { 23 });
+        }
+    }
+
+    #[test]
+    fn shooter_repositions_around_cover_and_locks_the_floor() {
+        let mut g = lone_drone();
+        let [x, z, ..] = g.layout.as_ref().unwrap().stacks[0];
+        g.bots[0].pos = Pos { x, y: z - 5. };
+        g.bots[0].drone = Some(super::super::drone::Drone::new(true));
+        for _ in 0..500 {
+            g.step([x, 0., z + 5.], false, None);
+            if !g.plasma.is_empty() {
+                break;
+            }
+        }
+        assert!(!g.plasma.is_empty());
+        assert!(
+            g.layout
+                .as_ref()
+                .unwrap()
+                .clear(g.bots[0].pos, Pos { x, y: z + 5. })
+        );
+        for drop in [false, true] {
+            let mut g = lone_drone();
+            g.bots[0].drone = Some(super::super::drone::Drone::new(true));
+            for _ in 0..950 {
+                g.step([54., 8.325, 0.], false, None);
+                if !g.plasma.is_empty() {
+                    break;
+                }
+            }
+            assert_eq!(g.plasma[0].level, 3);
+            for _ in 0..36 {
+                g.step([54., if drop { 0. } else { 8.325 }, 0.], false, None);
+            }
+            assert_eq!(g.players[0].hp, if drop { 100 } else { 86 });
+        }
+    }
+
+    #[test]
+    fn boss_barrage_stays_on_the_marked_roof() {
+        for drop in [false, true] {
+            let mut g = Encounter::yard();
+            g.bots.clear();
+            g.start_generator();
+            for _ in 0..61 {
+                g.step([-53., 8.325, -6.], false, None);
+            }
+            let boss = g.bots[0].boss.as_ref().unwrap();
+            assert!(!boss.slam && (boss.rise - 8.325).abs() < 0.01);
+            for _ in 0..boss.duration {
+                g.step([-53., if drop { 0. } else { 8.325 }, -6.], false, None);
+            }
+            assert_eq!(g.players[0].hp, if drop { 100 } else { 70 });
+        }
     }
 
     fn lone_drone() -> Encounter {

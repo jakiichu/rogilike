@@ -2,8 +2,8 @@ extends Node3D
 
 const EXIT := Vector3(0,0,-17)
 const STRIDE := 8
-# Per solo slot: modifier, altitude (-1 for walkers), target X/Z, warning ticks, impact, shooter.
-const TRAIT_STRIDE := 7
+# Per solo slot: modifier, altitude (-1 for walkers), target X/Z, warning ticks, impact, shooter, rise above terrain.
+const TRAIT_STRIDE := 8
 const MOD_NAMES := ["","БРОНЯ ","ТУРБО "]
 const MOD_COLORS := [Color.WHITE,Color("98beff"),Color("caff53")]
 var walker_mesh: Mesh
@@ -20,7 +20,7 @@ func surface(node: Node3D, point: Vector3, offset: float) -> void:
     node.rotation = Vector3.ZERO
     if yard:
         node.position.y += yard.elevation(point.z,point.x)
-        node.rotation = yard.tilt(point)
+        if point.y==0: node.rotation = yard.tilt(point)
 
 var arms: Node3D
 const MeleeArc = preload("res://presentation/melee_arc.gd")
@@ -212,7 +212,11 @@ func trace(start: Vector3, end: Vector3, radius: float) -> void:
 func splash(end: Vector3, radius: float) -> void:
     if radius>0:
         var pulse := ring(Color("ffab38"),effects)
-        surface(pulse,Vector3(end.x,0,end.z),0.09)
+        var rise := 0.0
+        if yard:
+            var j := yard.deck_at(end)
+            if j>=0: rise = yard.decks_data[j+1]-yard.elevation(end.z,end.x)
+        surface(pulse,Vector3(end.x,rise,end.z),0.09)
         pulse.scale = Vector3.ONE*0.2
         pulse.reset_physics_interpolation()
         var tween := pulse.create_tween()
@@ -241,6 +245,7 @@ func step(hero, radius: float, power: int, yaw := 0.0) -> void:
     present(hero,yaw,source)
 
 func drone_height(point: Vector3, traits: PackedFloat32Array, t: int) -> float:
+    if traits[t+7]>0: return yard.elevation(point.z,point.x)+traits[t+7]+3.1*traits[t+1]
     var cruise := yard.flight_height(point)
     if traits[t+1]>=1: return cruise
     var landing := yard.elevation(traits[t+3],traits[t+2])
@@ -252,8 +257,9 @@ func hit_point(point: Vector3) -> Vector3:
     var data: PackedFloat32Array = state.robots
     for i in range(traits.size()/TRAIT_STRIDE):
         var t := i*TRAIT_STRIDE
-        if traits[t+1]>=0 and data[i*STRIDE]==point.x and data[i*STRIDE+1]==point.z:
-            point.y = drone_height(point,traits,t)+0.65
+        if data[i*STRIDE]==point.x and data[i*STRIDE+1]==point.z:
+            if traits[t+1]>=0: point.y = drone_height(point,traits,t)+0.65
+            else: point.y += yard.elevation(point.z,point.x)+traits[t+7]
             return point
     point.y += yard.elevation(point.z,point.x)
     return point
@@ -268,8 +274,8 @@ func show_plasma() -> void:
         marker.visible = bolt.visible
         if not bolt.visible: continue
         var source := Vector3(paths[k],0,paths[k+1])
-        source.y = yard.flight_height(source)+0.55
-        var aim := Vector3(paths[k+2],0,paths[k+3])
+        source.y = yard.flight_height(source)+0.55+state.plasma_heights[2*i]
+        var aim := Vector3(paths[k+2],state.plasma_heights[2*i+1],paths[k+3])
         var progress := paths[k+4]
         surface(marker,aim,0.08)
         marker.scale = Vector3(state.plasma_radius,1,state.plasma_radius)
@@ -312,6 +318,7 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
         body.scale = Vector3.ONE*(2.0 if summoned and data[k+3]>=800 else (1.45 if heavy else 1.0))
         body.position = Vector3(data[k],yard.elevation(data[k+1],data[k]) if yard else 0,data[k+1])
         if drone: body.position.y = drone_height(body.position,traits,t)
+        elif t<traits.size(): body.position.y += traits[t+7]
         var dir: Vector3 = hero.position-body.position
         body.rotation.y = atan2(dir.x,dir.z)
         if fresh: body.reset_physics_interpolation()
@@ -328,23 +335,23 @@ func present(hero, yaw: float, frame: Dictionary, coop := false) -> void:
         if drone:
             if traits[t+5]>0: splash(body.position,state.dive_radius)
             if traits[t+4]>0:
-                var aim := Vector3(traits[t+2],0,traits[t+3])
+                var aim := Vector3(traits[t+2],traits[t+7],traits[t+3])
                 var radius: float = state.dive_radius
                 var marker: MeshInstance3D = warnings[i]
                 marker.show()
                 surface(marker,aim,0.09)
                 marker.scale = Vector3(radius,1,radius)
-                if (aim-hero.position).slide(Vector3.UP).length()<=radius and traits[t+4]<soonest:
+                if marker.position.distance_to(hero.position)<=radius+0.5 and traits[t+4]<soonest:
                     danger = "Дрон • Рывок!"
                     soonest = traits[t+4]
             continue
         if data[k+4]>0:
-            if data[k+4]<soonest and dir.slide(Vector3.UP).length()<data[k+5]+0.6:
+            if data[k+4]<soonest and dir.length()<data[k+5]+0.6:
                 soonest = data[k+4]
                 danger = "Атака  %s    •    Прыжок или рывок" % bearing(-dir,yaw)
             var warning: MeshInstance3D = warnings[i]
             warning.show()
-            surface(warning,Vector3(data[k],0,data[k+1]),0.06)
+            surface(warning,Vector3(data[k],traits[t+7] if t<traits.size() else 0.0,data[k+1]),0.06)
             warning.scale = Vector3(data[k+5],1,data[k+5])
     var start: Vector3 = hero.position+Vector3.UP
     var direct_start: int = state.hits.size()-state.get("extra_hits",0)

@@ -141,6 +141,7 @@ impl GarageSim {
                 } else {
                     traits.extend([-1., 0., 0., 0., 0., 0.]);
                 }
+                traits.push(b.rise);
                 if let Some(boss) = &b.boss
                     && b.hp > 0
                 {
@@ -150,7 +151,7 @@ impl GarageSim {
                         vdict! {
                             "hp":b.hp,"max_hp":b.max_hp,"slam":boss.slam,"impact":boss.impact,
                             "left":boss.ticks_left,"duration":boss.duration,"radius":boss.radius,
-                            "target":Vector3::new(boss.target[0],0.,boss.target[1])
+                            "target":Vector3::new(boss.target[0],boss.rise,boss.target[1])
                         },
                     );
                 }
@@ -171,6 +172,9 @@ impl GarageSim {
             let plasma: PackedFloat32Array =
                 self.game.plasma().iter().flat_map(|p| p.path()).collect();
             frame.set("plasma", plasma);
+            let heights: PackedFloat32Array =
+                self.game.plasma().iter().flat_map(|p| p.offsets).collect();
+            frame.set("plasma_heights", heights);
             frame.set("plasma_radius", drone::PLASMA_RADIUS);
             frame.set("enemy_traits", traits);
             frame.set("dive_radius", drone::RADIUS);

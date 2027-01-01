@@ -2,6 +2,8 @@
 use super::Pos;
 
 pub struct Boss {
+    pub(super) level: usize,
+    pub rise: f32,
     pub target: [f32; 2],
     pub radius: f32,
     pub ticks_left: u32,
@@ -15,6 +17,8 @@ pub struct Boss {
 impl Boss {
     pub(super) fn new() -> Self {
         Self {
+            level: 0,
+            rise: 0.,
             target: [0.; 2],
             radius: 0.,
             ticks_left: 0,
@@ -27,7 +31,7 @@ impl Boss {
     }
 
     /// During recovery the guardian can chase again. During windup it is rooted.
-    pub(super) fn advance(&mut self, pos: Pos, hero: Pos, hot: bool) -> bool {
+    pub(super) fn advance(&mut self, pos: Pos, hero: Pos, hot: bool, level: usize) -> bool {
         self.impact = false;
         if self.ticks_left > 0 {
             self.ticks_left -= 1;
@@ -41,7 +45,8 @@ impl Boss {
             self.cooldown -= 1;
             return true;
         }
-        self.slam = !self.last_slam && hero.minus(pos).len2() <= 36.;
+        self.level = level;
+        self.slam = level == 0 && !self.last_slam && hero.minus(pos).len2() <= 36.;
         self.last_slam = self.slam;
         let center = if self.slam { pos } else { hero };
         self.target = [center.x, center.y];
@@ -76,25 +81,25 @@ mod tests {
         let near = Pos { x: 2., y: 0. };
         let far = Pos { x: 15., y: 0. };
         for _ in 0..60 {
-            assert!(b.advance(pos, near, false));
+            assert!(b.advance(pos, near, false, 0));
         }
-        assert!(!b.advance(pos, near, false));
+        assert!(!b.advance(pos, near, false, 0));
         assert!(b.slam);
         let duration = b.duration;
         for _ in 0..duration {
             assert_eq!(b.damage(near), None);
-            b.advance(pos, far, false);
+            b.advance(pos, far, false, 0);
         }
         assert_eq!(b.damage(near), Some(40));
         assert_eq!(b.damage(far), None);
         for _ in 0..78 {
-            b.advance(pos, far, true);
+            b.advance(pos, far, true, 0);
             assert_eq!(b.damage(near), None);
         }
-        b.advance(pos, far, true);
+        b.advance(pos, far, true, 0);
         assert!(!b.slam && b.duration < duration);
         for _ in 0..b.duration {
-            b.advance(pos, near, true);
+            b.advance(pos, near, true, 0);
         }
         assert_eq!(b.damage(near), None);
         assert_eq!(b.damage(far), Some(30));

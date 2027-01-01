@@ -40,15 +40,32 @@ impl Drone {
             ..Self::default()
         }
     }
+    pub(super) fn free(&self) -> bool {
+        self.warning == 0 && self.grounded == 0 && self.launch == 0 && self.descent == 0
+    }
+
     pub(super) fn advance(
         &mut self,
         pos: &mut Pos,
         hero: Pos,
         pace: f32,
         map: Option<&super::district::District>,
+        yard: Option<(&super::scrapyard::Layout, usize)>,
         shots: &mut Vec<Plasma>,
     ) {
         self.impact = false;
+        let clear = |p: Pos| {
+            yard.is_none_or(|(l, n)| l.sight(hero, l.rise(n, hero), p, l.rise(n, p) + 3.1))
+        };
+        let bound = |p| yard.map_or(p, |(l, n)| l.bound(n, p));
+        if self.free()
+            && (!clear(*pos) || (self.shooter && self.orbit < 48 && hero.minus(*pos).len2() > 144.))
+            && let Some((l, n)) = yard
+        {
+            let dir = l.route(n, *pos, hero, hero.minus(*pos));
+            *pos = pos.offset(dir.unit(), 10. * pace / HZ as f32);
+            return;
+        }
         if self.grounded > 0 {
             self.grounded -= 1;
             if self.grounded == 0 {
@@ -78,9 +95,12 @@ impl Drone {
                 y: dir.x,
             };
             let radial = ((distance - 10.) * 3.).clamp(-8., 11.);
-            *pos = pos
+            let next = pos
                 .offset(dir, radial * pace / HZ as f32)
                 .offset(tangent, 5. * pace / HZ as f32);
+            if clear(bound(next)) {
+                *pos = bound(next)
+            }
             // Once firing starts, finish the burst even if the player runs away.
             if self.orbit < 48 {
                 // A corner can block retreat. Fire at close range after one second.
@@ -96,6 +116,8 @@ impl Drone {
             self.orbit += 1;
             if matches!(self.orbit, 48 | 63 | 78) {
                 shots.push(Plasma {
+                    level: yard.map_or(0, |(_, n)| n),
+                    offsets: yard.map_or([0.; 2], |(l, n)| [l.rise(n, *pos), l.rise(n, hero)]),
                     from: *pos,
                     aim: hero,
                     ticks: 0,
@@ -105,7 +127,7 @@ impl Drone {
                 self.orbit = 0;
                 self.retreat = 0;
                 let pad = hero.offset(dir, -4.);
-                self.target = map.map_or(pad, |m| m.constrain(pad));
+                self.target = map.map_or(bound(pad), |m| m.constrain(pad));
                 self.descent = 30;
             }
         } else if self.warning > 0 {
@@ -133,6 +155,8 @@ impl Drone {
 pub const PLASMA_RADIUS: f32 = 1.25;
 const FLIGHT: u32 = 36;
 pub struct Plasma {
+    pub(super) level: usize,
+    pub offsets: [f32; 2],
     from: Pos,
     aim: Pos,
     ticks: u32,
@@ -170,7 +194,7 @@ mod tests {
             if shots.len() < 3 {
                 pos = hero.offset(Pos::angle(0.7), 2.);
             }
-            d.advance(&mut pos, hero, 1., Some(&map), &mut shots);
+            d.advance(&mut pos, hero, 1., Some(&map), None, &mut shots);
         }
         assert_eq!(shots.len(), 3);
         assert_eq!(d.altitude(), 0.);

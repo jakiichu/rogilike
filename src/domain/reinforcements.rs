@@ -75,7 +75,8 @@ impl Reinforcements {
         hero: Pos,
         motion: Pos,
         alive: usize,
-        pads: impl Iterator<Item = [f32; 2]>,
+        layout: Option<&super::scrapyard::Layout>,
+        level: usize,
     ) -> Option<Pos> {
         let pressure = Self::pressure(ticks);
         if self.started || alive + 2 > pressure.limit {
@@ -108,7 +109,26 @@ impl Reinforcements {
             Pos::angle(self.serial as f32 * 2.399_963_1)
         };
         let aim = hero.offset(direction, 24.);
-        let score = |p: &Pos| p.minus(aim).len2();
+        let score = |p: &Pos| {
+            let mut cost = p.minus(aim).len2();
+            if let Some(l) = layout
+                && level != 0
+            {
+                let edge = l.access(
+                    level,
+                    if self.serial.is_multiple_of(2) {
+                        -1.
+                    } else {
+                        1.
+                    },
+                );
+                cost += 2. * p.minus(edge).len2();
+                if !l.clear(*p, edge) {
+                    cost += 400.;
+                }
+            }
+            cost
+        };
         let choose = |points: &mut dyn Iterator<Item = [f32; 2]>| {
             points
                 .map(|[x, y]| Pos { x, y })
@@ -117,7 +137,7 @@ impl Reinforcements {
         };
         self.pending = match &self.map {
             Some(m) => choose(&mut m.pads.iter().copied()),
-            None => choose(&mut pads.into_iter()),
+            None => choose(&mut layout.iter().flat_map(|l| l.pads.iter().copied())),
         };
         self.serial += 1;
         self.next = ticks + WARNING;
@@ -130,19 +150,15 @@ mod tests {
     use super::*;
     #[test]
     fn intervals_shorten_but_warnings_stay_visible_after_a_wipe() {
+        let mut layout = super::super::scrapyard::Layout::generate(0);
+        layout.pads = vec![[24., 0.]];
         for (i, period) in [150, 120, 96, 78, 60, 48].into_iter().enumerate() {
             let mut r = Reinforcements::default();
             let start = i as u32 * PHASE;
             let mut arrivals = Vec::new();
             for tick in start..=start + WARNING + period {
-                if r.update(
-                    tick,
-                    Pos::default(),
-                    Pos::default(),
-                    2,
-                    [[24., 0.]].into_iter(),
-                )
-                .is_some()
+                if r.update(tick, Pos::default(), Pos::default(), 2, Some(&layout), 0)
+                    .is_some()
                 {
                     arrivals.push(tick - start);
                 }
@@ -154,7 +170,8 @@ mod tests {
                     Pos::default(),
                     Pos::default(),
                     0,
-                    [[24., 0.]].into_iter(),
+                    Some(&layout),
+                    0,
                 );
                 assert_eq!(pad.is_some(), dt == WARNING);
             }
@@ -162,7 +179,26 @@ mod tests {
     }
 
     #[test]
+    fn roof_reinforcements_prefer_a_clear_approach_to_the_lip() {
+        let mut layout = super::super::scrapyard::Layout::generate(0);
+        layout.pads = vec![[-29., 8.], [-32., -12.]];
+        for (level, expected) in [(0, -29.), (1, -32.)] {
+            let mut r = Reinforcements::default();
+            r.update(
+                1,
+                Pos { x: -53., y: 0. },
+                Pos::default(),
+                0,
+                Some(&layout),
+                level,
+            );
+            assert_eq!(r.pending.unwrap().x, expected);
+        }
+    }
+    #[test]
     fn running_changes_the_approach_direction() {
+        let mut layout = super::super::scrapyard::Layout::generate(0);
+        layout.pads = vec![[0., -24.], [0., 24.]];
         let mut r = Reinforcements {
             serial: 2,
             ..Default::default()
@@ -172,7 +208,8 @@ mod tests {
             Pos::default(),
             Pos { x: 0., y: 0.2 },
             2,
-            [[0., -24.], [0., 24.]].into_iter(),
+            Some(&layout),
+            0,
         );
         assert_eq!(r.pending.unwrap().y, 24.);
     }

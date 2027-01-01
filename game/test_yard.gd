@@ -93,6 +93,23 @@ func run() -> void:
         await walk(hero,Vector2(-51,-44*rail))
         check(hero.position.distance_to(g.sites.markers[6].position)<2,"drop from pipes to crane chest")
         hero.restart()
+    g.enter(false,0,true)
+    var roof_drone: int = scene.fight.robots.find_custom(func(body): return body.visible and body.mesh==scene.fight.drone_mesh)
+    var walker_on_roof := false
+    var dive_on_roof := false
+    hero.position = Vector3(-53,15.325,-6)
+    for tick in 1050:
+        g.frame = g.sim.step(Vector3(-53,8.325,-6),true,0)
+        scene.fight.present(hero,0,g.frame)
+        if roof_drone>=0 and scene.fight.warnings[roof_drone].visible:
+            dive_on_roof = absf(scene.fight.warnings[roof_drone].position.y-15.415)<0.05 and scene.fight.robots[roof_drone].position.y>15.3
+        for body in scene.fight.robots:
+            if body.visible and body.mesh==scene.fight.walker_mesh and body.position.distance_to(hero.position)<3:
+                walker_on_roof = true
+        if dive_on_roof and walker_on_roof: break
+    check(dive_on_roof,"dive warning follows the roof surface")
+    check(walker_on_roof,"walker reaches hero on hangar roof")
+    hero.restart()
     for map_seed in [-1,1234]:
         g.enter(false,map_seed)
         var fight = scene.fight
