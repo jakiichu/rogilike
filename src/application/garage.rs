@@ -61,7 +61,7 @@ impl Garage {
         let mut encounter = if home {
             Encounter::configured(Weapon::preset(false), &[1], false)
         } else {
-            Encounter::yard()
+            Encounter::seeded_yard(seed)
         };
         encounter.players[0].hp = kit.talents.max_hp();
         encounter.players[0].equip(kit.weapon());
@@ -70,7 +70,7 @@ impl Garage {
         self.sites = if home {
             Sites::default()
         } else {
-            Sites::generate(seed, None)
+            Sites::scrapyard(seed, self.scrapyard())
         };
         self.home = home;
         self.dash = 0.;
@@ -79,11 +79,14 @@ impl Garage {
     pub fn explore(&mut self, seed: u64) -> &crate::domain::district::District {
         self.enter_seeded(false, seed);
         self.combat.0.generate_district(seed);
-        self.sites = Sites::generate(seed, self.combat.0.district());
+        self.sites = Sites::district(seed, self.combat.0.district().unwrap());
         self.combat.0.district().unwrap()
     }
     pub fn floor(&self) -> u8 {
         self.floor
+    }
+    pub fn scrapyard(&self) -> &crate::domain::scrapyard::Layout {
+        self.combat.0.layout.as_deref().expect("active scrap yard")
     }
     pub fn district(&self) -> Option<&crate::domain::district::District> {
         self.combat.0.district()
@@ -101,7 +104,7 @@ impl Garage {
         self.floor += 1;
         self.combat.0.next_district(seed);
         let coins = self.sites.coins;
-        self.sites = Sites::generate(seed, self.district());
+        self.sites = Sites::district(seed, self.district().unwrap());
         self.sites.coins = coins;
     }
     pub fn profile(&self) -> Profile {

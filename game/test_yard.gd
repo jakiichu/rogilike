@@ -24,30 +24,75 @@ func run() -> void:
     root.add_child(scene)
     await physics_frame
     scene.set_physics_process(false)
-    g.enter(false)
+    g.enter(false,0,true)
     var hero = scene.hero
-    for side in [-1,1]:
-        hero.restart()
-        await walk(hero,Vector2(side*36,0))
-        await walk(hero,Vector2(side*36,-13))
-        await walk(hero,Vector2(side*52,-13))
-        await walk(hero,Vector2(side*52,0))
-        check(absf(hero.position.y-(7 if side<0 else -6))<0.12,"hangar and tunnel floors %d"%side)
-        if side<0:
-            await walk(hero,Vector2(-52,-44))
-            check(hero.position.distance_to(g.sites.markers[6].position)<2,"walk from hangar to crane chest")
-        else:
-            check(hero.position.distance_to(g.sites.markers[7].position)<3,"lower chest in tunnel")
-    hero.restart()
-    await walk(hero,Vector2(-21,-4))
-    for i in 128:
-        g.yard.launch(hero)
+    var first_plan = g.sim.scrapyard_plan()
+    var first_sites = g.sim.sites()
+    var event := InputEventKey.new()
+    event.pressed = true
+    event.physical_keycode = KEY_F8
+    root.push_input(event)
+    check(g.starts_in_yard and g.map_seed>=0 and g.yard.visible,"F8 rolls a scrap yard")
+    var current = g.sim.scrapyard_plan()
+    var loot = g.sim.sites()
+    event.physical_keycode = KEY_F10
+    root.push_input(event)
+    check(g.sim.scrapyard_plan()==current and g.sim.sites()==loot and g.frame.floor==1,"F10 repeats scrap geometry and loot")
+    for seed_id in [0,3,5,8,9,47]:
+        g.enter(false,seed_id,true)
         await physics_frame
-        hero.simulate(1.0/60,Vector3.ZERO)
-    check(hero.is_on_floor() and hero.position.x < -43 and hero.position.y>=12.9,"diagonal launcher to rail bridge %s"%hero.position)
-    await walk(hero,Vector2(-51,-44))
-    check(hero.position.distance_to(g.sites.markers[6].position)<2,"shortcut to crane chest")
-    hero.restart()
+        var side_z := signf(g.yard.destination.z)
+        var lane: float = g.yard.lanes.x if side_z<0 else g.yard.lanes.y
+        await walk(hero,Vector2(0,side_z*17))
+        await walk(hero,Vector2(lane,side_z*21))
+        await walk(hero,Vector2(lane,side_z*28))
+        await walk(hero,Vector2(0,side_z*33))
+        await walk(hero,Vector2(0,side_z*52))
+        g.tick()
+        check(hero.is_on_floor() and g.frame.at_exit,"walk to generator %d"%seed_id)
+        check(g.sites.markers[6].position.z==-44*g.yard.rail,"crane chest follows bridge %d"%seed_id)
+    g.enter(false,0,true)
+    check(g.sim.scrapyard_plan()==first_plan and g.sim.sites()==first_sites,"restore seed after rebuilds")
+    for layout_seed in [0,3]:
+        g.enter(false,layout_seed,true)
+        var rail: float = g.yard.rail
+        for side in [-1,1]:
+            hero.restart()
+            await walk(hero,Vector2(side*36,0))
+            await walk(hero,Vector2(side*36,-13))
+            await walk(hero,Vector2(side*52,-13))
+            await walk(hero,Vector2(side*52,0))
+            check(absf(hero.position.y-(7 if side<0 else -6))<0.12,"hangar and tunnel floors %d"%side)
+            if side<0:
+                await walk(hero,Vector2(-52,-44*rail))
+                check(hero.position.distance_to(g.sites.markers[6].position)<2,"walk from hangar to crane chest")
+            else:
+                check(hero.position.distance_to(g.sites.markers[7].position)<3,"lower chest in tunnel")
+        hero.restart()
+        await walk(hero,Vector2(-21,-4*rail))
+        for i in 128:
+            g.yard.launch(hero)
+            await physics_frame
+            hero.simulate(1.0/60,Vector3.ZERO)
+        check(hero.is_on_floor() and hero.position.x < -43 and hero.position.y>=12.9,"diagonal launcher to rail bridge %s"%hero.position)
+        await walk(hero,Vector2(-51,-44*rail))
+        check(hero.position.distance_to(g.sites.markers[6].position)<2,"shortcut to crane chest")
+        hero.restart()
+        for i in 180:
+            await physics_frame
+            hero.simulate(1.0/60,Vector3(-20,0,3.5*rail).normalized())
+            g.yard.launch(hero)
+            if hero.velocity.y>30: break
+        for i in 115:
+            await physics_frame
+            hero.simulate(1.0/60,Vector3.ZERO)
+        check(hero.is_on_floor() and absf(hero.position.y-15.325)<0.1,"land on hangar roof %s"%hero.position)
+        await walk(hero,Vector2(-57,-6*rail))
+        await walk(hero,Vector2(-57,-26*rail))
+        check(hero.is_on_floor() and absf(hero.position.y-15.325)<0.1,"pipe crossing above railway")
+        await walk(hero,Vector2(-51,-44*rail))
+        check(hero.position.distance_to(g.sites.markers[6].position)<2,"drop from pipes to crane chest")
+        hero.restart()
     for map_seed in [-1,1234]:
         g.enter(false,map_seed)
         var fight = scene.fight
@@ -95,7 +140,7 @@ func run() -> void:
             turbo_seen = turbo_seen or "ТУРБО" in title
         if armor_seen and turbo_seen: break
     check(armor_seen and turbo_seen,"both elite modifiers shown on reinforcements")
-    g.enter(false)
+    g.enter(false,0,true)
     for side in [-1,1]:
         hero.restart()
         var direction := Vector3(0,0,side)

@@ -13,6 +13,7 @@ var yard := fixed_yard
 var map_seed := -1
 var starts_in_yard := false
 var requested_seed := -1
+var requested_yard := false
 var sites := preload("res://presentation/run_sites.gd").new()
 var radar := preload("res://presentation/yard_radar.gd").new()
 var sim := GarageSim.new()
@@ -57,7 +58,10 @@ func build(scene) -> void:
     arena.add_child(guardian)
     guardian.build(arena)
     for arg in OS.get_cmdline_user_args():
-        if arg.begins_with("seed=") and arg.substr(5).is_valid_int():
+        if arg.begins_with("scrap=") and arg.substr(6).is_valid_int():
+            requested_seed = arg.substr(6).to_int() & 0xffffffff
+            requested_yard = true
+        elif arg.begins_with("seed=") and arg.substr(5).is_valid_int():
             requested_seed = arg.substr(5).to_int() & 0xffffffff
     saved = store.restore(sim)
     add_child(walls)
@@ -221,7 +225,12 @@ func load_floor(plan: Dictionary) -> void:
     arena.training = false
     arena.playing = true
     arena.upgraded = false
-    if not home and yard.pads.is_empty():
+    if not home and yard==fixed_yard:
+        if not yard.pads.is_empty():
+            yard.queue_free()
+            fixed_yard = preload("res://presentation/foundry_yard.gd").new()
+            yard = fixed_yard
+            arena.add_child(yard)
         yard.build(arena,sim)
     yard.activate(not home)
     if not home: sites.build(arena,yard,sim)
@@ -238,6 +247,11 @@ func load_floor(plan: Dictionary) -> void:
     visible = home
     overlay.show()
     arena.fight.message.get_parent().get_parent().hide()
+    if not home and yard==fixed_yard and yard.destination.z>0:
+        arena.cam.yaw = PI
+        arena.last_yaw = PI
+        arena.hero.rotation.y = PI
+        arena.hero.facing = Vector3.BACK
     arena.cam.pitch = 0.23 if not home and yard==fixed_yard else 0.43
     arena.cam.follow(arena.hero,0)
     arena.cam.reset_physics_interpolation()
@@ -325,6 +339,7 @@ func command(event: InputEvent) -> bool:
         KEY_F: buttons |= 4
         KEY_TAB:
             if not home: buttons |= 8
+        KEY_F8: enter(false)
         KEY_F9: enter(false,randi())
         KEY_F10:
             if map_seed>=0: enter(false,map_seed,starts_in_yard)
@@ -450,7 +465,7 @@ func render() -> void:
     if pad.desktop: menu = "X" if home else "Л. пад"
     var hint := ""
     if home:
-        hint = "I / "+menu+"   Инвентарь     •     F9   Случайная карта"
+        hint = "I / "+menu+"   Инвентарь     •     F8   Свалка    •    F9   Район"
         if at_gate():
             var gate := "E" if pad.enabled else ("E / □" if pad.playstation else "E / X")
             hint = gate+"   Начать выезд     •     I / "+menu+"   Инвентарь"
@@ -496,7 +511,7 @@ func render() -> void:
             else: timer.text = "%02d:%02d\nКлепатор уничтожен" % [int(seconds/60),seconds%60]
         else:
             for bar in stages: bar.show()
-        info = "%s   •   Врагов %d" % [yard.sector(arena.hero.position.z,arena.hero.position.x),frame.remaining]
+        info = "%s   •   Врагов %d" % [yard.player_sector(arena.hero.position),frame.remaining]
         if frame.evacuation: info += "   •   Выход открыт"
         elif not frame.generator: info += "   •   Генератор %d м" % roundi(yard.destination.distance_to(arena.hero.position))
         info += "\nЭтаж %d / %d    •    Seed %d    •    F10 заново" % [frame.floor,frame.floors,map_seed]

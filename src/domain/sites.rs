@@ -88,7 +88,13 @@ pub struct Sites {
     pub nearby: Option<usize>,
 }
 impl Sites {
-    pub fn generate(seed: u64, map: Option<&District>) -> Self {
+    pub fn scrapyard(seed: u64, layout: &super::scrapyard::Layout) -> Self {
+        Self::place(seed, None, Some(layout.crane))
+    }
+    pub fn district(seed: u64, map: &District) -> Self {
+        Self::place(seed, Some(map), None)
+    }
+    fn place(seed: u64, map: Option<&District>, crane: Option<[f32; 2]>) -> Self {
         let mut rng = Rng(seed ^ 0xb7af_3611);
         let mut spots = if let Some(map) = map {
             map.islands
@@ -135,9 +141,9 @@ impl Sites {
             } else {
                 spots.len()
             };
-            let at = match (map.is_none(), i) {
-                (true, 6) => [-51., -44.],
-                (true, 7) => [54., 0.],
+            let at = match (crane, i) {
+                (Some(at), 6) => at,
+                (Some(_), 7) => [54., 0.],
                 _ => spots.swap_remove((rng.sample() * count as f32) as usize),
             };
             let kind = match i {
@@ -211,9 +217,16 @@ mod tests {
     fn seeded_and_spaced() {
         for seed in 0..100 {
             let district = District::generate(seed);
+            let layout = super::super::scrapyard::Layout::generate(seed);
             for map in [None, Some(&district)] {
-                let sites = Sites::generate(seed, map);
-                assert_eq!(sites, Sites::generate(seed, map));
+                let generate = || {
+                    map.map_or_else(
+                        || Sites::scrapyard(seed, &layout),
+                        |m| Sites::district(seed, m),
+                    )
+                };
+                let sites = generate();
+                assert_eq!(sites, generate());
                 assert_eq!(sites.list.len(), 11);
                 for (i, s) in sites.list.iter().enumerate() {
                     let [x, z] = s.at;
@@ -225,8 +238,16 @@ mod tests {
                     if i == 0 {
                         assert!(x.hypot(z) < 32.);
                     }
-                    if let Some(m) = map {
-                        assert!(m.pads.iter().all(|p| (x - p[0]).hypot(z - p[1]) > 4.));
+                    let pads = map.map_or(&layout.pads, |m| &m.pads);
+                    assert!(pads.iter().all(|p| (x - p[0]).hypot(z - p[1]) > 4.));
+                    if map.is_none() {
+                        assert!(
+                            layout
+                                .stacks
+                                .iter()
+                                .all(|[cx, cz, w, d]| (x - cx).abs() > w / 2. + 1.5
+                                    || (z - cz).abs() > d / 2. + 1.5)
+                        );
                     }
                 }
             }

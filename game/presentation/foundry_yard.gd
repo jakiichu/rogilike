@@ -2,7 +2,11 @@ extends StaticBody3D
 
 # The scrap yard is a continuous surface. Physics, markers and bots use the same slopes.
 const RISE := 6.0
-const BOOST := Vector2(-21,-4)
+var lanes := Vector2.ZERO
+var rail := 1.0
+var apron := 1.0
+var roof_boost := Vector2(-20,3.5)
+var boost := Vector2(-21,-4)
 var destination := Vector3(0,RISE,-52)
 var warning: MeshInstance3D
 var limit: float
@@ -11,6 +15,7 @@ var crusher: MeshInstance3D
 var alert: MeshInstance3D
 var period: int
 var stacks := PackedFloat32Array()
+var decks_data := PackedFloat32Array()
 
 func elevation(z: float,x := 0.0) -> float:
     return clampf((absf(z)-16)/16,0,1)*RISE+clampf((absf(x)-28)/16,0,1)*(7 if x<0 else -6)
@@ -29,14 +34,23 @@ func draw_map(radar: Control,factor: float) -> void:
     for i in range(0,stacks.size(),4):
         var size := Vector2(stacks[i+2],stacks[i+3])
         radar.draw_rect(Rect2((Vector2(stacks[i],stacks[i+1])-size/2)*factor,size*factor),Color("82929d"))
-    radar.draw_line(Vector2(-52,-44)*factor,Vector2(-52,12)*factor,Color("ffbc50"),2)
-    radar.draw_circle(BOOST*factor,3,Color("63ffbd"))
+    radar.draw_line(Vector2(-52,-44*rail)*factor,Vector2(-52,12*rail)*factor,Color("ffbc50"),2)
+    radar.draw_line(Vector2(-57,-28*rail)*factor,Vector2(-57,0)*factor,Color("65eaff"),3)
+    radar.draw_circle(roof_boost*factor,3,Color("65eaff"))
+    radar.draw_circle(boost*factor,3,Color("63ffbd"))
+
+func player_sector(point: Vector3) -> String:
+    for i in range(0,decks_data.size(),5):
+        if point.y < decks_data[i+1]-0.05: continue
+        if absf(point.x-decks_data[i])<=decks_data[i+3]/2 and absf(point.z-decks_data[i+2])<=decks_data[i+4]/2:
+            return "ТРУБЫ" if i==decks_data.size()-5 else "КРЫША"
+    return sector(point.z,point.x)
 
 func sector(z: float,x := 0.0) -> String:
-    if x < -42: return "КРАН" if z < -30 else ("Ж/Д МОСТ" if z < -14 else "АНГАР")
+    if x < -42: return "КРАН" if z*rail < -30 else ("Ж/Д МОСТ" if z*rail < -14 else "АНГАР")
     if x > 44: return "ТОННЕЛЬ" if absf(z)<16 else "НИЖНИЙ ДВОР"
-    if z < -32: return "ГЕНЕРАТОР"
-    return "СВАЛКА" if z<16 else "ПОГРУЗКА"
+    if z*apron < -32: return "ГЕНЕРАТОР"
+    return "СВАЛКА" if z*apron<16 else "ПОГРУЗКА"
 
 func terrain(arena) -> void:
     var surface := SurfaceTool.new()
@@ -47,7 +61,7 @@ func terrain(arena) -> void:
         for j in 5:
             var tint: String = ["605146","554b47","434857","394556","253846"][i]
             if j in [1,3]: tint = "424654"
-            if i==2 and j==0: tint = "513e3b"
+            if i==2 and j==(0 if apron>0 else 4): tint = "513e3b"
             surface.set_color(Color(tint))
             for uv in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.ZERO,Vector2i.ONE,Vector2i.DOWN]:
                 var x: float = xs[i+uv.x]
@@ -66,13 +80,34 @@ func terrain(arena) -> void:
 
 func build(arena,sim: GarageSim) -> void:
     limit = sim.yard_limit()
-    pads = sim.yard_pads()
-    stacks = sim.scrapyard_stacks()
+    var plan := sim.scrapyard_plan()
+    destination = plan.exit
+    apron = -signf(destination.z)
+    lanes = plan.lanes
+    rail = plan.rail
+    roof_boost.y *= rail
+    boost.y *= rail
+    pads = plan.pads
+    stacks = plan.stacks
     terrain(arena)
     var parts := []
     for i in range(0,stacks.size(),4):
         var x := stacks[i]
         var z := stacks[i+1]
+        if i>=48:
+            # Gate foundations reach through the slope. The gap stays 10 m wide.
+            var foot := Vector3(x,elevation(z,x)-0.6,z)
+            var slab := Vector3(stacks[i+2],4.6,stacks[i+3])
+            var center_gate := foot+Vector3.UP*2.3
+            arena.block(self,center_gate,slab)
+            parts.append([center_gate,slab,"343943"])
+            var edge := x-signf(x)*(slab.x/2-0.35)
+            var light := "72ecff" if z*apron<0 else "ffb94b"
+            parts.append([Vector3(edge,center_gate.y,z),Vector3(0.7,4.7,3.2),light])
+            parts.append([center_gate+Vector3.UP*1.95,Vector3(slab.x,0.42,3.1),"efa633"])
+            for n in range(1,int(slab.x),2):
+                parts.append([center_gate+Vector3(n-slab.x/2,0,0),Vector3(0.4,4.55,3.12),"596371"])
+            continue
         var h := 24.0 if i>=40 else (4.0 if i<32 else 7.0)
         var center := Vector3(x,elevation(z,x)+h/2,z)
         var size := Vector3(stacks[i+2],h,stacks[i+3])
@@ -86,8 +121,17 @@ func build(arena,sim: GarageSim) -> void:
             parts.append([center+Vector3(n-size.x/2,0,0),Vector3(0.13,h-0.6,size.z+0.1),"303340"])
         for n in range(1,int(size.z)):
             parts.append([center+Vector3(0,0,n-size.z/2),Vector3(size.x+0.1,h-0.6,0.13),"303340"])
-    preload("res://presentation/scrap_props.gd").build(self,arena,parts)
-    var press := sim.crusher()
+    var props = preload("res://presentation/scrap_props.gd")
+    props.build(self,arena,parts,plan.press.z)
+    decks_data = plan.decks
+    props.roof_route(self,arena,parts,decks_data)
+    var launcher := Vector3(roof_boost.x,0.06,roof_boost.y)
+    parts.append([launcher,Vector3(4,0.08,4),"122635"])
+    for n in range(-3,4):
+        for j in 2:
+            parts.append([launcher+Vector3(abs(n)*0.4-1.6+j*1.6,0.07,n*0.47),Vector3(0.52,0.08,0.51),"65eaff"])
+    props.signboard(self,launcher+Vector3.UP*2.2,"НА КРЫШУ","65eaff")
+    var press: Vector3 = plan.press
     period = int(press.y)
     crusher = arena.fight.mesh_node(arena.model([
         [Vector3(0,0.65,0),Vector3(10,1.3,5),"ef7023"],
@@ -103,17 +147,20 @@ func build(arena,sim: GarageSim) -> void:
         parts.append([Vector3(0,0.012,z),Vector3(56,0.02,0.05),"333b48"])
     for x in range(-28,29,4):
         parts.append([Vector3(x,0.012,0),Vector3(0.05,0.02,32),"333b48"])
-    for z in range(-58,61,4):
-        for x in [-4,4]:
+    for z in range(-58,61,2):
+        var lane := lanes.x if z<0 else lanes.y
+        var shift := lane*clampf((8-absf(absf(z)-24))/6,0,1)
+        for x in [shift-3.5,shift+3.5]:
             parts.append([Vector3(x,elevation(z,x)+0.04,z),Vector3(0.16,0.07,0.5),"ffbd50"])
-    for z in [-6,-14,-34,-40]:
+    for z in [-6,-14,-24,-34,-40]:
+        var center_x := (lanes.x if apron>0 else lanes.y) if z==-24 else 0.0
         for i in range(-3,4):
-            parts.append([Vector3(i*0.42,elevation(z)+0.04,z+abs(i)*0.32),Vector3(0.48,0.06,0.43),"72ecff"])
-    parts.append([Vector3(BOOST.x,0.04,BOOST.y),Vector3(4,0.06,4),"122635"])
+            parts.append([Vector3(center_x+i*0.42,elevation(z+abs(i)*0.32)+0.04,(z+abs(i)*0.32)*apron),Vector3(0.48,0.06,0.43),"72ecff"])
+    parts.append([Vector3(boost.x,0.04,boost.y),Vector3(4,0.06,4),"122635"])
     for i in 3:
-        var p := Vector3(BOOST.x+i-1.6,0.09,BOOST.y+i-1.6)
+        var p := Vector3(boost.x+i-1.6,0.09,boost.y+(i-1.6)*rail)
         parts.append([p+Vector3.RIGHT*0.7,Vector3(1.6,0.05,0.21),"63ffbd"])
-        parts.append([p+Vector3.BACK*0.7,Vector3(0.21,0.05,1.6),"63ffbd"])
+        parts.append([p+Vector3.BACK*0.7*rail,Vector3(0.21,0.05,1.6),"63ffbd"])
     for x in [-26,26]:
         for z in [-10,10]:
             parts.append([Vector3(x,0.035,z),Vector3(5,0.05,4),"122635"])
@@ -155,8 +202,12 @@ func activate(enabled: bool) -> void:
 func launch(hero) -> void:
     if not hero.is_on_floor() or hero.velocity.y>0: return
     var p: Vector3 = hero.position
-    if Vector2(p.x,p.z).distance_to(BOOST)<2:
-        hero.velocity = Vector3(-16,33,-17)
+    if Vector2(p.x,p.z).distance_to(roof_boost)<2:
+        hero.velocity = Vector3(-19,34,-4*rail)
+        hero.dash_left = 0
+        return
+    if Vector2(p.x,p.z).distance_to(boost)<2:
+        hero.velocity = Vector3(-16,33,-17*rail)
         hero.dash_left = 0
         return
     if absf(absf(p.x)-26)<2.5 and absf(absf(p.z)-10)<2:

@@ -40,26 +40,27 @@ impl GarageSim {
             .collect()
     }
     #[func]
-    fn crusher(&self) -> Vector3 {
-        use goblin_sim::domain::scrapyard::{PRESS, PRESS_PERIOD};
-        Vector3::new(PRESS[0], PRESS_PERIOD as f32, PRESS[1])
-    }
-    #[func]
-    fn scrapyard_stacks(&self) -> PackedFloat32Array {
-        goblin_sim::domain::scrapyard::STACKS
-            .into_iter()
-            .flatten()
-            .collect()
+    fn scrapyard_plan(&self) -> VarDictionary {
+        let layout = self.game.scrapyard();
+        let [x, z] = layout.press;
+        let stacks: PackedFloat32Array = layout.stacks.into_iter().flatten().collect();
+        let decks: PackedFloat32Array = layout.decks.into_iter().flatten().collect();
+        let pads: PackedVector2Array = layout
+            .pads
+            .iter()
+            .map(|&[x, z]| Vector2::new(x, z))
+            .collect();
+        vdict! {
+            "exit":Vector3::from_array(layout.exit),
+            "lanes":Vector2::from_array(layout.lanes),
+            "rail":-layout.crane[1].signum(),
+            "press":Vector3::new(x,goblin_sim::domain::scrapyard::PRESS_PERIOD as f32,z),
+            "stacks":stacks,"decks":decks,"pads":pads
+        }
     }
     #[func]
     fn yard_limit(&self) -> f32 {
         Encounter::YARD_LIMIT
-    }
-    #[func]
-    fn yard_pads(&self) -> PackedVector2Array {
-        Encounter::yard_pads()
-            .map(|[x, z]| Vector2::new(x, z))
-            .collect()
     }
     #[func]
     fn load_talents(&mut self, total: i32, mask: i32) -> bool {

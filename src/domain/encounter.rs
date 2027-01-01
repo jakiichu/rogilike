@@ -66,6 +66,14 @@ impl Bot {
     pub fn reach(&self) -> f32 {
         if self.max_hp > 100 { 3. } else { 2.1 }
     }
+    fn visible_from(&self, layout: &scrapyard::Layout, origin: Pos, height: f32) -> bool {
+        layout.sight(
+            origin,
+            height,
+            self.pos,
+            self.drone.as_ref().map_or(0., |d| d.altitude()),
+        )
+    }
     fn airborne(&self) -> bool {
         self.drone.as_ref().is_some_and(|d| d.altitude() > 0.)
     }
@@ -102,6 +110,7 @@ pub struct Encounter {
     groups: Vec<usize>,
     hard: bool,
     yard: Option<Box<Reinforcements>>,
+    pub(crate) layout: Option<Box<scrapyard::Layout>>,
     pub impacts: Vec<(f32, f32)>,
     pub strike: (f32, f32),
     pub countdown: u32,
@@ -133,6 +142,7 @@ impl Encounter {
             groups: groups.to_vec(),
             hard,
             yard: yard.then(Box::default),
+            layout: None,
             impacts: Vec::new(),
             countdown: 0,
             strike: (0., 0.),
@@ -148,14 +158,13 @@ impl Encounter {
         game
     }
     pub const YARD_LIMIT: f32 = 60.;
-    pub fn yard_pads() -> impl Iterator<Item = [f32; 2]> {
-        [-54., -45., -36., -14., 0., 14., 36., 45., 54.]
-            .into_iter()
-            .flat_map(|z| [-51., -26., -17., 0., 17., 26., 51.].map(|x| [x, z]))
-            .filter(|p| ![[0., 0.], [-51., -45.], [51., 0.], [26., 0.], [-26., 0.]].contains(p))
-    }
     pub(crate) fn yard() -> Self {
-        Self::build(Weapon::preset(false), &[], false, true)
+        Self::seeded_yard(0)
+    }
+    pub(crate) fn seeded_yard(seed: u64) -> Self {
+        let mut game = Self::build(Weapon::preset(false), &[], false, true);
+        game.layout = Some(Box::new(scrapyard::Layout::generate(seed)));
+        game
     }
     pub(crate) fn next_district(&mut self, seed: u64) {
         let mut next = Self::yard();
@@ -175,6 +184,7 @@ impl Encounter {
         *self = next;
     }
     pub(crate) fn generate_district(&mut self, seed: u64) {
+        self.layout = None;
         let map = super::district::District::generate(seed);
         self.bots.clear();
         let yard = self.yard.as_mut().unwrap();
@@ -224,8 +234,10 @@ impl Encounter {
         self.insert_bot(boss);
     }
     fn exit_center(&self) -> [f32; 3] {
-        self.district()
-            .map_or([0., 6., -52.], |m| m.islands[m.exit].center)
+        self.district().map_or_else(
+            || self.layout.as_ref().unwrap().exit,
+            |m| m.islands[m.exit].center,
+        )
     }
     pub(crate) fn at_exit(&self, [x, height, z]: [f32; 3]) -> bool {
         let [ex, _, ez] = self.exit_center();
@@ -292,7 +304,7 @@ impl Encounter {
         let mut pads: Vec<_> = if let Some(map) = self.district() {
             map.pads.clone()
         } else {
-            Self::yard_pads().collect()
+            self.layout.as_ref().unwrap().pads.clone()
         };
         let dist = |p: &[f32; 2]| (p[0] - origin.x).powi(2) + (p[1] - origin.y).powi(2);
         pads.retain(|p| dist(p) >= 100.);
@@ -372,12 +384,9 @@ impl Encounter {
     pub fn remaining(&self) -> usize {
         self.bots.iter().filter(|b| b.hp > 0).count()
     }
-    fn scrapyard(&self) -> bool {
-        self.yard.is_some() && self.district().is_none()
-    }
-    fn weapon_skill(&mut self, index: usize, origin: Pos) -> bool {
+    fn weapon_skill(&mut self, index: usize, origin: Pos, height: f32) -> bool {
         use super::kit::Skill;
-        let scrap = self.scrapyard();
+        let scrap = self.layout.as_deref();
         let Some(k) = self.players[index].kit.as_mut() else {
             return false;
         };
@@ -394,7 +403,7 @@ impl Encounter {
                     .filter(|b| {
                         b.hp > 0
                             && b.pos.minus(origin).len2() <= 22. * 22.
-                            && (!scrap || scrapyard::clear(origin, b.pos))
+                            && (scrap.is_none_or(|l| b.visible_from(l, origin, height)))
                     })
                     .min_by(|a, b| {
                         a.pos
@@ -418,7 +427,17 @@ impl Encounter {
                 if b.hp > 0
                     && (skill == Skill::ExplosiveBolt || !b.airborne())
                     && b.pos.minus(center).len2() <= radius * radius
-                    && (!scrap || scrapyard::clear(center, b.pos))
+                    && scrap.is_none_or(|l| {
+                        b.visible_from(
+                            l,
+                            center,
+                            if skill == Skill::ExplosiveBolt {
+                                0.
+                            } else {
+                                height
+                            },
+                        )
+                    })
                 {
                     b.hurt(damage);
                 }
@@ -430,7 +449,7 @@ impl Encounter {
         true
     }
     fn shoot(&mut self, index: usize, player: Pos, height: f32) {
-        if self.weapon_skill(index, player) {
+        if self.weapon_skill(index, player, height) {
             return;
         }
         let start = self.impacts.len();
@@ -453,7 +472,9 @@ impl Encounter {
                     && (!self.players[index].weapon.melee() || bounce > 0 || !b.airborne())
                     && !visited.contains(&i)
                     && d <= closest
-                    && (!self.scrapyard() || scrapyard::clear(origin, b.pos))
+                    && self.layout.as_ref().is_none_or(|l| {
+                        b.visible_from(l, origin, if bounce == 0 { height } else { 0. })
+                    })
                 {
                     closest = d;
                     target = Some(i);
@@ -466,7 +487,7 @@ impl Encounter {
             self.hit(index, i, bounce);
         }
         if self.impacts.len() > start {
-            self.extra_targets(index, player, visited[0]);
+            self.extra_targets(index, player, height, visited[0]);
             self.players[index].fired();
         }
     }
@@ -484,7 +505,7 @@ impl Encounter {
             }
         }
     }
-    fn extra_targets(&mut self, index: usize, player: Pos, primary: usize) {
+    fn extra_targets(&mut self, index: usize, player: Pos, height: f32, primary: usize) {
         use super::blueprint::Blueprint;
         let p = &self.players[index];
         let Some(k) = &p.kit else { return };
@@ -511,7 +532,12 @@ impl Encounter {
                 Blueprint::Pierce => along >= 0. && delta.len2() - along * along <= 1.,
                 _ => true,
             };
-            if inside && (!self.scrapyard() || scrapyard::clear(player, origin)) {
+            if inside
+                && self
+                    .layout
+                    .as_ref()
+                    .is_none_or(|l| self.bots[i].visible_from(l, player, height))
+            {
                 self.impacts.push((origin.x, origin.y));
                 self.hit(index, i, usize::from(mode == Blueprint::Fan));
                 if mode == Blueprint::Fan && self.impacts.len() - start == 2 {
@@ -616,7 +642,7 @@ impl Encounter {
                     inputs[0].pos(),
                     motion[0],
                     alive,
-                    Self::yard_pads(),
+                    self.layout.iter().flat_map(|l| l.pads.iter().copied()),
                 )
             }) {
                 self.spawn_pair(pad);
@@ -627,8 +653,9 @@ impl Encounter {
             .as_ref()
             .map(|_| Reinforcements::pressure(self.ticks));
         let district = self.yard.as_ref().and_then(|r| r.map.as_deref());
-        let scrap = self.scrapyard();
-        if scrap && !self.generator_started() && scrapyard::press_hits(self.ticks, inputs[0].pos())
+        let scrap = self.layout.as_deref();
+        if !self.generator_started()
+            && scrap.is_some_and(|l| l.press_hits(self.ticks, inputs[0].pos()))
         {
             self.players[0].take_hit(25, inputs[0].dashing, inputs[0].position[1]);
         }
@@ -662,8 +689,8 @@ impl Encounter {
             if let Some(boss) = &mut bot.boss {
                 let hot = bot.hp * 2 <= bot.max_hp;
                 if boss.advance(bot.pos, inputs[target].pos(), hot) && distance > 2. {
-                    let dir = if scrap {
-                        scrapyard::steer(bot.pos, inputs[target].pos(), delta)
+                    let dir = if let Some(layout) = scrap {
+                        layout.steer(bot.pos, inputs[target].pos(), delta)
                     } else {
                         district.map_or(delta, |map| map.steer(bot.pos, inputs[target].pos()))
                     };
@@ -699,8 +726,8 @@ impl Encounter {
                 } else {
                     (delta, 6.8)
                 };
-                let direction = if scrap {
-                    scrapyard::steer(bot.pos, inputs[target].pos(), direction)
+                let direction = if let Some(layout) = scrap {
+                    layout.steer(bot.pos, inputs[target].pos(), direction)
                 } else {
                     district.map_or(direction, |map| map.steer(bot.pos, inputs[target].pos()))
                 };
@@ -740,8 +767,10 @@ impl Encounter {
         };
         let edge = limit - 0.7;
         for b in &mut self.bots {
-            if scrap && !b.airborne() {
-                b.pos = scrapyard::constrain(b.pos);
+            if let Some(layout) = scrap
+                && !b.airborne()
+            {
+                b.pos = layout.constrain(b.pos);
             }
             if let Some(map) = district
                 && b.drone.is_none()
@@ -755,6 +784,8 @@ impl Encounter {
                     && p.hp > 0
                     && b.hp > 0
                     && b.pos.minus(input.pos()).len2() <= r * r
+                    && (input.position[1] < 1.5
+                        || scrap.is_none_or(|l| b.visible_from(l, input.pos(), input.position[1])))
                 {
                     b.hurt(power);
                 }
@@ -872,6 +903,30 @@ mod tests {
             g.step([54., 0., -9.], dash, None);
             assert_eq!(g.players[0].hp, hp);
         }
+    }
+
+    #[test]
+    fn hangar_blocks_fire_and_shockwaves_but_not_shots_over_the_edge() {
+        let mut game = Encounter::yard();
+        game.bots = vec![Bot::new(Pos { x: -53., y: -6. }, false)];
+        game.players[0].weapon = Weapon::preset(false);
+        game.step([-53., 8.325, -6.], false, Some((7., 100)));
+        assert_eq!(game.bots[0].hp, 100);
+        assert!(game.impacts.is_empty());
+        game.step([-53., 0., -6.], true, None);
+        assert!(game.bots[0].hp < 100);
+        assert!(game.layout.as_ref().unwrap().sight(
+            Pos { x: -50., y: -17.3 },
+            8.,
+            Pos { x: -49., y: -25. },
+            0.
+        ));
+        assert!(!game.layout.as_ref().unwrap().sight(
+            Pos { x: -57., y: -25. },
+            6.,
+            Pos { x: -57., y: -25. },
+            0.
+        ));
     }
 
     fn lone_drone() -> Encounter {

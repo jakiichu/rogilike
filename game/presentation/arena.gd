@@ -351,7 +351,7 @@ func _ready() -> void:
         open_workshop()
         return
     if start_in_garage and not (bench or capture or args.has("training")):
-        garage.enter(garage.requested_seed<0,garage.requested_seed)
+        garage.enter(garage.requested_seed<0,garage.requested_seed,garage.requested_yard)
         return
     if bench:
         DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
